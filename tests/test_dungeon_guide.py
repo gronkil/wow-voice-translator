@@ -333,3 +333,14 @@ def test_clean_runs_an_existing_guide_through_the_checks(tmp_path, monkeypatch):
     assert dg.clean_guide(path) == (2, 1)
     data = json.loads(path.read_text(encoding="utf-8"))
     assert [b["tactics"] for b in data["bosses"]] == ["Najpierw on.", ""] and data["warnings"] == []
+
+
+def test_quest_levels_and_brackets_are_not_read_aloud(tmp_path):
+    from wvt.dungeon_guide import spoken
+
+    assert spoken("Następny: Bazil Thredd. Wymagany quest [22] Bazil Thredd.") == \
+        "Następny: Bazil Thredd. Wymagany quest Bazil Thredd."
+    assert spoken("Weź [Defias Gunpowder] z wnęki.") == "Weź Defias Gunpowder z wnęki."
+    g, said = _guide_with(tmp_path, [{"name": "A", "optional": False, "before": "Quest [22] A.", "tactics": ""}])
+    g.on_state(state("X"))
+    assert "[" not in said[0] and "Quest A." in said[0]

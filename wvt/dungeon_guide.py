@@ -80,6 +80,13 @@ def _names(zone: str) -> list[str]:
     return [zone] if bare == zone else [zone, bare]
 
 
+def spoken(text: str) -> str:
+    """What the voice reads: no "[22]" quest levels, no brackets around item and quest names."""
+    t = re.sub(r"\[\d+\]\s*", "", text)
+    t = t.replace("[", "").replace("]", "")
+    return re.sub(r"\s{2,}", " ", t).strip()
+
+
 def plural_bosses(n: int) -> str:
     if n == 1:
         return "1 boss"
@@ -504,7 +511,7 @@ class DungeonGuide:
         if not self.bosses:
             return None
         text = self.intro()
-        self.say(text)
+        self.say(spoken(text))
         log.info("dungeon guide: %s", text)
         return text
 
@@ -535,7 +542,7 @@ class DungeonGuide:
     def on_tank(self, alert: protocol.TankAlert) -> Optional[str]:
         if alert.kind == protocol.TANK_ASK:
             text = self.next_hint()
-            self.say(text)
+            self.say(spoken(text))
             return text
         if not self.bosses:
             return None
@@ -562,7 +569,7 @@ class DungeonGuide:
                 text += " To był ostatni boss." + self.run_time()
         else:
             return None
-        self.say(text)
+        self.say(spoken(text))
         log.info("dungeon guide: %s", text)
         return text
 

@@ -115,3 +115,13 @@ def test_assistant_comments_are_not_read_by_the_local_voice_only_answers():
     a._speak("Jesteś w Burning Steppes.", spontaneous=True)
     a._speak("Następny boss to Gilnid.")
     assert said == ["Następny boss to Gilnid."]
+
+
+def test_about_to_take_aggro_is_dropped_right_after_any_alert_about_that_class():
+    a, sp, clock = make()
+    assert a.on_packet(pkt(P.TANK_LOST, cls=3)) == "Straciłeś aggro: łowca!"
+    clock.t += 8.5  # past the WARN cooldown, but the hunter was talked about 8.5 s ago
+    assert a.on_packet(pkt(P.TANK_WARN, cls=3)) is None
+    assert a.on_packet(pkt(P.TANK_WARN, cls=8)) == "Mag przebija aggro."  # someone else: said
+    clock.t += 12
+    assert a.on_packet(pkt(P.TANK_WARN, cls=3)) == "Łowca przebija aggro."

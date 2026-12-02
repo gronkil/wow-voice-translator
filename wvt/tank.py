@@ -27,6 +27,7 @@ CLASS_NAMES = {1: "wojownik", 2: "paladyn", 3: "łowca", 4: "łotrzyk", 5: "kap�
 # higher number = more urgent; an urgent alert may cut off a less urgent sentence that is still being spoken
 PRIORITY = {protocol.TANK_HEALER: 3, protocol.TANK_LOST: 2, protocol.TANK_WARN: 1}
 DEFAULT_COOLDOWNS = {protocol.TANK_HEALER: 4.0, protocol.TANK_LOST: 6.0, protocol.TANK_WARN: 8.0}
+WARN_AFTER_ANY_SECONDS = 10.0  # "X przebija aggro" is dropped when X was in any alert this recently
 SAME_SENTENCE_SECONDS = 15.0  # "Straciłeś aggro: paladyn!" again only after this (a busy pull repeats it)
 
 
@@ -260,6 +261,7 @@ class TankAssistant:
         self._lock = threading.Lock()
         self._last_kind_at: dict[int, float] = {}
         self._last_text_at: dict[str, float] = {}
+        self._last_class_at: dict[int, float] = {}  # class id -> when an alert about it was last said
         self._speaking_until = 0.0
         self._speaking_priority = 0
         self.spoken = 0
@@ -300,6 +302,11 @@ class TankAssistant:
         if now - self._last_text_at.get(text, -1e9) < SAME_SENTENCE_SECONDS:
             self.skipped += 1
             return None  # the very same sentence was said a moment ago
+        classes = {al.class_id for al in alerts if al.kind == top and al.class_id}
+        if top == protocol.TANK_WARN and classes and all(
+                now - self._last_class_at.get(c, -1e9) < WARN_AFTER_ANY_SECONDS for c in classes):
+            self.skipped += 1
+            return None  # "about to take aggro" about someone we have just talked about adds nothing
         busy = now < self._speaking_until
         if busy and prio <= self._speaking_priority:
             self.skipped += 1
@@ -311,6 +318,8 @@ class TankAssistant:
             return None
         self._last_kind_at[top] = now
         self._last_text_at[text] = now
+        for c in classes:
+            self._last_class_at[c] = now
         self._speaking_priority = prio
         self._speaking_until = now + self.min_gap + 0.06 * len(text)
         self.spoken += 1

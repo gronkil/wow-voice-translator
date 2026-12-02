@@ -126,6 +126,7 @@ Lua/Python, `/wvt tanktest`, callback Tank Commander, cel/śmierć bossa). Stan:
    i baza wiki), zdalnie tylko poprawki kodu.
 
 ## Dziennik
+- 2026-12-03: drugi run Stockade w grupie: przewodnik i „Dungeon zrobiony w 28 minut” działają, zabicia bossów wykrywane. Nadal ok. 4 alerty/min, często pary „X przebija” + „Straciłeś: X” – WARN o klasie, o której był alert w ostatnich 10 s, jest pomijany. Gosia czytała „[22]” – nawiasy i poziomy questów usuwane z mowy (`spoken`).
 - 2026-12-02 noc: kontrola zmyślonych taktyk (`grounded`): taktyka zostaje tylko, gdy wiki opisuje bossa w zdaniu, nie tylko wymienia go na liście; puste zdania („nie ma specyficznych taktyk”) wycinane. `python -m wvt.dungeon_guide clean` czyści gotowe przewodniki bez modelu: 53 → 23 taktyki (Stratholme 25 → 0: wiki ma tam tylko listę nazw).
 - 2026-12-02 noc: po ostatnim bossie „Dungeon zrobiony w N minut”. Razorfen Downs: wiki ma taktykę tylko dla Tuten'kasha – wcześniejsze „6/6 taktyk” model zmyślił; reguła „nie nadpisuj, gdy mniej taktyk” usunięta (nagradzała zmyślanie), stary plik zostaje tylko, gdy model zawiódł. `build --temperature` do ponownych prób.
 - 2026-12-02 noc, pierwszy prawdziwy run w grupie (Stockade): alerty działały, ale co 3–5 s „Straciłeś aggro: paladyn!”. Cooldowny: HEALER 4 s, LOST 6 s, WARN 8 s, to samo zdanie raz na 15 s. Głośność użytkownika 25. Przewodnik: „Hamhock pokonany. Następny: Targorr the Dread.” działa.
