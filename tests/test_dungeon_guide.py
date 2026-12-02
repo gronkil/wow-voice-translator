@@ -33,7 +33,7 @@ def alert(kind, name):
 def test_entering_the_dungeon_gives_the_bosses_and_the_first_one(guide):
     g, said = guide
     g.on_state(state("The Deadmines"))  # the game's name: the guide file is "Deadmines"
-    assert said == ["Jesteś w The Deadmines. 4 bossy, w tym opcjonalny: Miner Johnson. Pierwszy: Rhahk'Zor."]
+    assert said == ["Jesteś w The Deadmines. 3 bossy i opcjonalny Miner Johnson. Pierwszy: Rhahk'Zor."]
     g.on_state(state("The Deadmines"))
     assert len(said) == 1  # the same zone again: nothing new
 
@@ -55,7 +55,8 @@ def test_a_boss_down_names_the_next_one_and_what_is_on_the_way(guide):
     g.on_state(state("Deadmines"))
     g.on_tank(alert(P.TANK_BOSS_DOWN, "Rhahk'Zor"))
     g.on_tank(alert(P.TANK_BOSS_DOWN, "rhahk'zor"))  # reported twice: said once
-    assert said[1:] == ["Rhahk'Zor pokonany. Następny: Sneed's Shredder. Po Rhahk'Zorze po sali chodzą patrole."]
+    assert said[1:] == ["Rhahk'Zor pokonany. Następny: Sneed's Shredder. Po Rhahk'Zorze po sali chodzą patrole. "
+                        "Po drodze opcjonalnie: Miner Johnson."]
     assert "pokonani: Rhahk'Zor" in g.status() and "następny boss: Sneed's Shredder" in g.status()
     g.on_tank(alert(P.TANK_BOSS_DOWN, "Sneed's Shredder"))
     g.on_tank(alert(P.TANK_BOSS_DOWN, "Mr. Smite"))
@@ -208,3 +209,29 @@ def test_the_cave_before_the_portal_is_not_the_dungeon_and_a_quick_return_keeps_
         g.on_state(state("The Deadmines"))
     assert len(said) == 2  # one intro, one "pokonany"
     assert "Rhahk'Zor" in g.killed
+
+
+def _guide_with(tmp_path, bosses):
+    (tmp_path / "x.json").write_text(json.dumps({"zone": "X", "bosses": bosses}), encoding="utf-8")
+    said = []
+    return DungeonGuide(said.append, guide_dir=tmp_path, overrides=tmp_path / "none.json"), said
+
+
+def _boss(name, optional=False):
+    return {"name": name, "optional": optional, "before": "", "tactics": ""}
+
+
+def test_intros_stay_short_for_many_optional_bosses_and_big_dungeons(tmp_path):
+    g, said = _guide_with(tmp_path, [_boss("A"), _boss("B"), _boss("C", True), _boss("D", True), _boss("E", True)])
+    g.on_state(state("X"))
+    assert said == ["Jesteś w X. 2 bossy i 3 opcjonalnych. Pierwszy: A."]
+    g2, said2 = _guide_with(tmp_path, [_boss(f"Boss {i}") for i in range(20)])
+    g2.on_state(state("X"))
+    assert said2 == ["Jesteś w X. Duży dungeon, 20 bossów. Pierwszy: Boss 0."]
+
+
+def test_the_infobox_end_boss_is_last_and_is_the_list_when_there_is_no_other():
+    from wvt.dungeon_guide import end_bosses, wiki_bosses, wiki_finals
+    page = {"html": "<table><tr><th>Type</th><td>Dungeon</td></tr><tr><th>End boss</th><td>Herod</td></tr></table>"}
+    assert end_bosses(page) == ["Herod"]
+    assert wiki_bosses(page) == [("Herod", False)] and wiki_finals(page) == {"herod"}

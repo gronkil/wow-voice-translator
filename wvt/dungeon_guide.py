@@ -31,6 +31,7 @@ GUIDE_SECTIONS = ("guide", "encounter", "boss", "strateg", "tactic", "notes", "w
 BOSS_SECTIONS = ("instigator", "boss")
 MAX_SOURCE_CHARS = 9000
 INTRO_REPEAT_SECONDS = 600  # the same dungeon's intro at most every 10 minutes
+BIG_DUNGEON = 15  # more bosses than this: the intro does not list, it only warns that the place is big
 
 BUILD_SYSTEM = """You turn a Warcraft Wiki article about a World of Warcraft dungeon into a short spoken guide for the
 group's TANK.  Answer with JSON only, no other text:
@@ -145,15 +146,27 @@ def wiki_bosses(page: dict) -> list[tuple[str, bool]]:
                     m = re.match(r"^-\s+(.+?)\s*(\((.*)\))?$", line.strip())
                     if m:
                         out.append((m.group(1).strip(), "rare" in (m.group(3) or "").lower()))
+    if not out:
+        out = [(n, False) for n in end_bosses(page)]  # at least the end boss of the infobox
     seen: set[str] = set()
     return [(n, o) for n, o in out if not (n.lower() in seen or seen.add(n.lower()))]
+
+
+def end_bosses(page: dict) -> list[str]:
+    """The infobox's "End boss | Herod" (sometimes two, "A, B")."""
+    from .kb.wiki import html_to_sections
+
+    sections = html_to_sections(page.get("html", ""))
+    lead = sections[0][1] if sections and not sections[0][0] else ""
+    m = re.search(r"^End bosse?s? \| (.+)$", lead, re.M)
+    return [n.strip() for n in re.split(r",| and ", m.group(1)) if n.strip()] if m else []
 
 
 def wiki_finals(page: dict) -> set[str]:
     """Bosses the article marks as the last one ("Bazil Thredd (Final Encounter)"), lower case."""
     from .kb.wiki import html_to_sections
 
-    out = set()
+    out = {n.lower() for n in end_bosses(page)}
     for _, text in html_to_sections(page.get("html", "")):
         for m in re.finditer(r"^-\s+(.+?)\s*\((?:[^)]*\b)?final\b[^)]*\)", text, re.M | re.I):
             out.add(m.group(1).strip().lower())
@@ -363,6 +376,12 @@ class DungeonGuide:
                 return b
         return None
 
+    def optional_before(self, boss: dict) -> list[str]:
+        """Optional bosses still alive between the last killed boss and ``boss`` in the guide's order."""
+        idx = self.bosses.index(boss)
+        last = max((i for i, b in enumerate(self.bosses) if b["name"] in self.killed), default=-1)
+        return [b["name"] for b in self.bosses[last + 1:idx] if b["optional"] and b["name"] not in self.killed]
+
     def next_boss(self) -> Optional[dict]:
         for b in self.bosses:
             if b["name"] not in self.killed and not b["optional"]:
@@ -371,11 +390,18 @@ class DungeonGuide:
 
     # ---- what is said
     def intro(self) -> str:
-        n = len(self.bosses)
         opt = [b["name"] for b in self.bosses if b["optional"]]
-        text = f"Jesteś w {self.zone}. {plural_bosses(n)}"
-        if opt:
-            text += f", w tym {'opcjonalny' if len(opt) == 1 else 'opcjonalne'}: {', '.join(opt)}"
+        n = len(self.bosses) - len(opt)
+        if n > BIG_DUNGEON:
+            text = f"Jesteś w {self.zone}. Duży dungeon, {plural_bosses(n)}"
+        else:
+            text = f"Jesteś w {self.zone}. {plural_bosses(n)}"
+        if len(opt) == 1:
+            text += f" i opcjonalny {opt[0]}"
+        elif len(opt) == 2:
+            text += f" i opcjonalni {opt[0]} oraz {opt[1]}"
+        elif opt:
+            text += f" i {len(opt)} opcjonalnych"
         first = self.next_boss()
         if first:
             text += f". Pierwszy: {first['name']}."
@@ -439,6 +465,9 @@ class DungeonGuide:
             text = f"{boss['name']} pokonany."
             if nxt:
                 text += f" Następny: {nxt['name']}." + (f" {nxt['before']}" if nxt["before"] else "")
+                between = self.optional_before(nxt)
+                if between:
+                    text += f" Po drodze opcjonalnie: {', '.join(between[:2])}."
             else:
                 text += " To był ostatni boss."
         else:
