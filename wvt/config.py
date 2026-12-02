@@ -43,6 +43,7 @@ DEFAULTS: dict[str, Any] = {
     "assistant": {
         "enabled": True,
         "name": "Iskra",
+        "local_voice_comments": False,  # bez ElevenLabs mowi glosem tanka tylko odpowiedzi na pytania, nie komentarze
         "default_key": "mouse5",  # added once to push_to_talk for configs older than the assistant
         "default_key_added": False,
         "voice_id": "",  # her ElevenLabs voice - set when you pick one on the voice rating page

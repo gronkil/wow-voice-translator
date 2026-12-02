@@ -98,3 +98,17 @@ def test_volume_is_a_curve_and_stays_in_range():
     assert gain_for(100) == 1.0 and gain_for(0) == 0.0
     assert gain_for(50) == 0.25 and gain_for(40) < gain_for(60)
     assert gain_for(500) == 1.0 and gain_for(-3) == 0.0
+
+
+def test_assistant_comments_are_not_read_by_the_local_voice_only_answers():
+    from wvt.assistant import Assistant
+
+    said = []
+    a = Assistant.__new__(Assistant)  # only _speak is under test
+    a.cfg = type("C", (), {"get": lambda self, k, d=None: d})()
+    a.voice_getter = lambda: None
+    a.local_say = said.append
+    a._warned_no_voice = False
+    a._speak("Jesteś w Burning Steppes.", spontaneous=True)
+    a._speak("Następny boss to Gilnid.")
+    assert said == ["Następny boss to Gilnid."]

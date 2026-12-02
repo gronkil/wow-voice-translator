@@ -2072,14 +2072,16 @@ class Assistant:
         if reply or line:
             self.ui.status("ok", footer or self.name, lines, float(self.cfg.get("hud.show_seconds", 6)) + 2)
         if reply:
-            self._speak(reply)
+            self._speak(reply, spontaneous=bool(event))
 
-    def _speak(self, text: str) -> None:
+    def _speak(self, text: str, spontaneous: bool = False) -> None:
         voice = self.voice_getter()
         voice_id = str(self.cfg.get("assistant.voice_id", "") or "")
         if voice is None or not voice_id:
             if self.local_say is not None:
-                self.local_say(text)
+                # the local voice reads answers to questions; her own comments stay text unless asked for
+                if not spontaneous or self.cfg.get("assistant.local_voice_comments", False):
+                    self.local_say(text)
                 return
             if not self._warned_no_voice:
                 self._warned_no_voice = True
