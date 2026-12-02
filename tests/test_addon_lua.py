@@ -1100,3 +1100,11 @@ def test_wvt_dalej_asks_the_app_for_the_next_boss(voice):
     slash("dalej")
     tanks = [p.tank.kind for p in _collect(g, mock, 2) if p.type == P.TYPE_TANK]
     assert tanks == [P.TANK_ASK]
+
+
+def test_wvt_glos_sends_the_setting_to_the_app(voice):
+    _, g, mock, _, slash = voice
+    slash("glos 20")
+    slash("glos")  # no value: only the usage line, nothing sent
+    tanks = [(p.tank.kind, p.tank.name) for p in _collect(g, mock, 2) if p.type == P.TYPE_TANK]
+    assert tanks == [(P.TANK_SETTING, "20")]

@@ -326,6 +326,28 @@ class TankAssistant:
         log.info("tank: %s  [%s]", text, ", ".join(f"{a.kind}:{a.name or '?'}/{a.class_id}" for a in alerts))
         return text
 
+    def setting(self, value: str) -> Optional[str]:
+        """/wvt glos: "off" / "on" / a volume 0..100.  Returns what was done (said aloud), None when not understood."""
+        v = value.strip().lower()
+        if v in ("off", "wyl", "wył", "cisza"):
+            text = "Asystent tanka wyciszony."
+            self.speaker.say(text)
+            self.enabled = False
+            return text
+        if v in ("on", "wl", "wł"):
+            self.enabled = True
+            text = "Asystent tanka włączony."
+            self.speaker.say(text)
+            return text
+        if v.isdigit() and 0 <= int(v) <= 100:
+            if hasattr(self.speaker, "volume"):
+                self.speaker.volume = int(v)
+            self.enabled = True
+            text = f"Głośność {int(v)}."
+            self.speaker.say(text)
+            return text
+        return None
+
     def say_info(self, text: str) -> bool:
         """A calm sentence (the dungeon guide, the assistant's answer): never over an alert, cut off by any alert."""
         if not text or not self.enabled:

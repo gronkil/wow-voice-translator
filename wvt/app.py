@@ -561,7 +561,8 @@ class TranslatorApp:
                                       int(self.cfg.get("tank.rate", 2)), volume)
                 if not speaker.start():
                     return
-            self.tank = TankAssistant(speaker, min_gap=float(self.cfg.get("tank.min_gap_s", 1.2)))
+            self.tank = TankAssistant(speaker, min_gap=float(self.cfg.get("tank.min_gap_s", 1.2)),
+                                      enabled=not self.cfg.get("tank.muted", False))
             if self.cfg.get("tank.dungeon_guide", True):
                 from .dungeon_guide import DungeonGuide
 
@@ -721,8 +722,15 @@ class TranslatorApp:
                     if self.guide is not None:
                         self.guide.on_tank(pkt.tank)
                 elif pkt.tank is not None and pkt.tank.kind in (protocol.TANK_MEMBER, protocol.TANK_NEED):
+                    log.info("loot rules: %s %s", "member" if pkt.tank.kind == protocol.TANK_MEMBER else "need",
+                             pkt.tank.name.replace("\t", " -> "))
                     if self.loot_rules is not None:
                         self.loot_rules.on_tank(pkt.tank)
+                elif pkt.tank is not None and pkt.tank.kind == protocol.TANK_SETTING:
+                    if self.tank is not None and self.tank.setting(pkt.tank.name):
+                        self.cfg.data.setdefault("tank", {})["volume"] = getattr(self.tank.speaker, "volume", 25)
+                        self.cfg.data["tank"]["muted"] = not self.tank.enabled  # /wvt glos off survives a restart
+                        self.cfg.save()
                 elif self.tank is not None:
                     self.tank.on_packet(pkt)
             except Exception:

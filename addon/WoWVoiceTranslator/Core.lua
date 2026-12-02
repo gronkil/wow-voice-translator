@@ -2169,6 +2169,14 @@ SlashCmdList["WOWVOICETRANSLATOR"] = function(msg)
 		Print("panel glosow: " .. (db.panelShown and "widoczny" or "ukryty"))
 	elseif cmd == "inv" or cmd == "kick" or cmd == "lead" or cmd == "raid" or cmd == "leave" or cmd == "ready" then
 		GroupCommand(cmd, rest)
+	elseif cmd == "glos" or cmd == "volume" then
+		local v = strlower(rest or "")
+		if v == "" then
+			Print("uzycie: /wvt glos 0-100 (glosnosc asystenta tanka) | glos off | glos on")
+		else
+			TK.Queue(P.TANK_SETTING, v)
+			Print("asystent tanka: glos " .. v)
+		end
 	elseif cmd == "dalej" or cmd == "next" then
 		TK.Queue(P.TANK_ASK, "") -- the app's dungeon guide says the next boss, what is on the way, its tactics
 		Print("pytam przewodnik: nastepny boss")
@@ -2232,6 +2240,6 @@ SlashCmdList["WOWVOICETRANSLATOR"] = function(msg)
 		Print("/wvt on | off | test | dwell <s> | say [on|off] | party [on|off] | lang en|pl | panel | voice | voicedebug")
 		Print("/wvt inv Imie1 Imie2 | kick Imie | lead Imie | raid | leave | ready | asystent [on|off|tank|pelny] | questy")
 		Print("/wvt way <mapa> <x> <y> [opis] | way clear | track <numer questa>")
-		Print("asystent tanka: /wvt dalej (nastepny boss) | asystent tank|pelny | tanktest")
+		Print("asystent tanka: /wvt dalej (nastepny boss) | glos 0-100|on|off | asystent tank|pelny | tanktest")
 	end
 end

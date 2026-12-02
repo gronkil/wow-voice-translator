@@ -125,3 +125,19 @@ def test_about_to_take_aggro_is_dropped_right_after_any_alert_about_that_class()
     assert a.on_packet(pkt(P.TANK_WARN, cls=8)) == "Mag przebija aggro."  # someone else: said
     clock.t += 12
     assert a.on_packet(pkt(P.TANK_WARN, cls=3)) == "Łowca przebija aggro."
+
+
+class VolSpeaker(FakeSpeaker):
+    volume = 25
+
+
+def test_wvt_glos_sets_the_volume_and_mutes_the_assistant():
+    sp, clock = VolSpeaker(), Clock()
+    a = TankAssistant(sp, clock=clock, window=0)
+    assert a.setting("15") == "Głośność 15." and sp.volume == 15
+    assert a.setting("off") == "Asystent tanka wyciszony." and a.enabled is False
+    assert a.on_packet(pkt(P.TANK_HEALER)) is None  # muted: no alerts
+    assert a.setting("on") == "Asystent tanka włączony." and a.enabled is True
+    assert a.on_packet(pkt(P.TANK_HEALER)) == "Healer pod atakiem!"
+    assert a.setting("głośniej") is None and a.setting("150") is None
+    assert sp.said[:3] == ["Głośność 15.", "Asystent tanka wyciszony.", "Asystent tanka włączony."]
