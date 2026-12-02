@@ -19,7 +19,7 @@ BOSSES = [
 def guide(tmp_path):
     (tmp_path / "deadmines.json").write_text(json.dumps({"zone": "Deadmines", "bosses": BOSSES}), encoding="utf-8")
     said = []
-    return DungeonGuide(said.append, guide_dir=tmp_path), said
+    return DungeonGuide(said.append, guide_dir=tmp_path, overrides=tmp_path / "none.json"), said
 
 
 def state(zone, combat=False):
@@ -125,3 +125,62 @@ def test_a_boss_the_model_left_out_is_added_after_the_one_before_it():
     names = [(b["name"], b["optional"]) for b in complete_guide(model, listed)]
     assert names == [("Rhahk'Zor", False), ("Miner Johnson", True), ("Sneed", False), ("Gilnid", False),
                      ("Cookie", False)]
+
+
+def test_bosses_follow_the_walkthrough_and_the_final_boss_goes_last():
+    from wvt.dungeon_guide import order_bosses
+
+    b = [{"name": n, "optional": False, "before": "", "tactics": ""}
+         for n in ("Bazil Thredd", "Gilnid", "Sneed's Shredder", "Rhahk'Zor", "Miner Johnson")]
+    prose = "The first boss is Rhahk'Zor. Then Sneed and his Shredder. Gilnid is the boss here."
+    names = [x["name"] for x in order_bosses(b, prose, {"bazil thredd"})]
+    # Miner Johnson is never named: it keeps its place after the boss before it (Rhahk'Zor)
+    assert names == ["Rhahk'Zor", "Miner Johnson", "Sneed's Shredder", "Gilnid", "Bazil Thredd"]
+    assert [x["name"] for x in order_bosses(b, "", set())] == [x["name"] for x in b]  # no walkthrough: as listed
+
+
+def test_the_final_encounter_is_read_from_the_wiki_list():
+    from wvt.dungeon_guide import wiki_finals
+
+    html = ('<h3><span id="I">The instigators</span></h3><ul><li>Bazil Thredd (Final Encounter)</li>'
+            '<li>Hamhock</li></ul>')
+    assert wiki_finals({"html": html}) == {"bazil thredd"}
+
+
+def test_hand_made_fixes_are_laid_over_the_generated_guide(tmp_path):
+    from wvt.dungeon_guide import apply_overrides
+
+    fixes = tmp_path / "o.json"
+    fixes.write_text(json.dumps({"deadmines": {
+        "bosses": {"Mr. Smite": {"before": "Weź proch."}, "Cookie": {"optional": False}},
+        "order": ["Rhahk'Zor"], "warnings": ["Patrole po bossach."]}}), encoding="utf-8")
+    gen = [{"name": "Mr. Smite", "optional": False, "before": "", "tactics": "Stun."},
+           {"name": "Rhahk'Zor", "optional": False, "before": "", "tactics": ""},
+           {"name": "Cookie", "optional": True, "before": "", "tactics": ""}]
+    bosses, warnings = apply_overrides("The Deadmines", gen, ["Stare."], path=fixes)
+    assert [b["name"] for b in bosses] == ["Rhahk'Zor", "Mr. Smite", "Cookie"]
+    assert bosses[1] == {"name": "Mr. Smite", "optional": False, "before": "Weź proch.", "tactics": "Stun."}
+    assert bosses[2]["optional"] is False and warnings == ["Stare.", "Patrole po bossach."]
+    assert gen[0]["before"] == ""  # the generated guide itself is not changed
+    assert apply_overrides("Westfall", gen, [], path=fixes) == (gen, [])
+
+
+def test_the_first_warning_is_said_on_entering(tmp_path):
+    (tmp_path / "deadmines.json").write_text(json.dumps({"zone": "Deadmines", "bosses": BOSSES[:1],
+                                                         "warnings": ["Uważaj na patrole."]}), encoding="utf-8")
+    said = []
+    g = DungeonGuide(said.append, guide_dir=tmp_path, overrides=tmp_path / "none.json")
+    g.on_state(state("Deadmines"))
+    assert said[0].endswith("Pierwszy: Rhahk'Zor. Uwaga: Uważaj na patrole.")
+
+
+def test_the_repo_overrides_file_is_valid_and_names_real_fields():
+    from wvt.dungeon_guide import _overrides_path
+
+    data = json.loads(_overrides_path().read_text(encoding="utf-8"))
+    for slug, fix in data.items():
+        if slug.startswith("_"):
+            continue
+        assert set(fix) <= {"bosses", "order", "warnings"}, slug
+        for fields in fix.get("bosses", {}).values():
+            assert set(fields) <= {"before", "tactics", "optional"}, slug

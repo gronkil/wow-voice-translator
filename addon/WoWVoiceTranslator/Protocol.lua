@@ -39,7 +39,9 @@ P.TYPE_TANK = 12 -- an alert of the Tank Commander addon (aggro lost / about to 
 P.TANK_CLEAR, P.TANK_LOST, P.TANK_WARN, P.TANK_HEALER = 0, 1, 2, 3
 P.TANK_TARGET = 4 -- out of combat the player targeted an elite / boss (name = the mob)
 P.TANK_BOSS_DOWN = 5 -- a boss died (name = the boss)
-P.MAX_TANK_NAME_BYTES = 48
+P.TANK_MEMBER = 6 -- a party member and its class (name = the member)
+P.TANK_NEED = 7 -- somebody chose Need (name = "<who>	<item name>")
+P.MAX_TANK_NAME_BYTES = 96
 P.LFLAG_BOP, P.LFLAG_NEED, P.LFLAG_GREED, P.LFLAG_DE = 1, 2, 4, 8
 P.LFLAG_PICKED = 16 -- not a roll: an item the player just looted (rollID 0)
 P.LFLAG_BAG = 32 -- not a roll: a wearable item in the bags (its stats for questions; the app never comments)

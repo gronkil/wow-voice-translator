@@ -33,7 +33,7 @@ MAX_SOURCE_CHARS = 9000
 
 BUILD_SYSTEM = """You turn a Warcraft Wiki article about a World of Warcraft dungeon into a short spoken guide for the
 group's TANK.  Answer with JSON only, no other text:
-{"bosses": [{"name": "...", "optional": false, "before": "...", "tactics": "..."}]}
+{"bosses": [{"name": "...", "optional": false, "before": "...", "tactics": "..."}], "warnings": ["..."]}
 Rules:
 - "bosses": the bosses in the order the group meets them.  Only named bosses and rare elites, never ordinary mobs
   (names like "Defias Miner", "Goblin Engineer" are ordinary mobs).  A rare or skippable boss has "optional": true.
@@ -42,6 +42,8 @@ Rules:
   item to loot, a choice).  "" when the text says nothing.
 - "tactics": in Polish, at most TWO short sentences for the tank: what the boss does and what to do about it.
   "" when the text says nothing.
+- "warnings": in Polish, at most THREE short sentences about dangers of the whole dungeon that matter to the
+  tank: patrols, respawns, mobs that run for help, traps.  [] when the text says nothing.
 - Only facts from the article.  Never invent abilities, patrols or numbers.
 - Polish as players speak it: "addy" (not "dodatki"), "grupa", "pull", "aggro".
 - If a list of bosses is given, include EVERY boss of it, with exactly those names."""
@@ -146,6 +148,87 @@ def wiki_bosses(page: dict) -> list[tuple[str, bool]]:
     return [(n, o) for n, o in out if not (n.lower() in seen or seen.add(n.lower()))]
 
 
+def wiki_finals(page: dict) -> set[str]:
+    """Bosses the article marks as the last one ("Bazil Thredd (Final Encounter)"), lower case."""
+    from .kb.wiki import html_to_sections
+
+    out = set()
+    for _, text in html_to_sections(page.get("html", "")):
+        for m in re.finditer(r"^-\s+(.+?)\s*\((?:[^)]*\b)?final\b[^)]*\)", text, re.M | re.I):
+            out.add(m.group(1).strip().lower())
+    return out
+
+
+def walkthrough_text(page: dict) -> str:
+    """The prose that walks through the dungeon (the "Guide" section and its like), for the order of the bosses."""
+    from .kb.wiki import html_to_sections
+
+    return "\n".join(t for h, t in html_to_sections(page.get("html", ""))
+                     if h and any(k in h.lower() for k in ("guide", "walkthrough", "strateg")))
+
+
+def _mentions(name: str) -> list[str]:
+    """Ways the prose names a boss: "Sneed's Shredder" -> also "sneed"; "Targorr the Dread" -> also "targorr"."""
+    low = name.lower()
+    out = [low]
+    head = re.split(r"'s\b|\s+the\s+|,", low)[0].strip()
+    if head and head != low and len(head) > 3:
+        out.append(head)
+    return out
+
+
+def order_bosses(bosses: list[dict], prose: str, finals: set[str] = frozenset()) -> list[dict]:
+    """Bosses in the order the walkthrough first names them; one it never names keeps its place after the boss
+    before it; a boss the article calls the final encounter goes last.  Without a walkthrough nothing moves
+    except the final boss."""
+    text = prose.lower()
+    keyed = []
+    last = -1.0
+    for i, b in enumerate(bosses):
+        found = [text.find(m) for m in _mentions(b["name"])]
+        found = [f for f in found if f >= 0]
+        pos = float(min(found)) if found and text else last + 0.001
+        last = pos
+        keyed.append((1 if b["name"].lower() in finals else 0, pos, i, b))
+    return [b for *_, b in sorted(keyed, key=lambda k: (k[0], k[1], k[2]))]
+
+
+def _overrides_path() -> Path:
+    return Path(__file__).resolve().parent / "data" / "dungeon_overrides.json"
+
+
+def apply_overrides(zone: str, bosses: list[dict], warnings: list[str],
+                    path: Optional[Path] = None) -> tuple[list[dict], list[str]]:
+    """Hand-made fixes kept in the repo (wvt/data/dungeon_overrides.json), laid over a generated guide:
+    per boss "before" / "tactics" / "optional", an "order" of names that come first, extra "warnings"."""
+    path = path or _overrides_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except (OSError, ValueError):
+        log.warning("broken dungeon overrides %s", path)
+        return bosses, warnings
+    fix = next((data[_slug(n)] for n in _names(zone) if _slug(n) in data), None)
+    if not fix:
+        return bosses, warnings
+    bosses = [dict(b) for b in bosses]
+    by_name = {b["name"].lower(): b for b in bosses}
+    for name, fields in (fix.get("bosses") or {}).items():
+        b = by_name.get(name.lower())
+        if b is None:
+            b = {"name": name, "optional": False, "before": "", "tactics": ""}
+            bosses.append(b)
+            by_name[name.lower()] = b
+        for k in ("before", "tactics", "optional"):
+            if k in fields:
+                b[k] = fields[k]
+    order = [n.lower() for n in fix.get("order", [])]
+    if order:
+        rank = {n: i for i, n in enumerate(order)}
+        bosses = sorted(bosses, key=lambda b: (rank.get(b["name"].lower(), len(order)), bosses.index(b)))
+    extra = [w for w in fix.get("warnings", []) if w not in warnings]
+    return bosses, list(warnings) + extra
+
+
 def complete_guide(bosses: list[dict], listed: list[tuple[str, bool]]) -> list[dict]:
     """Every boss the article lists is in the guide: the model's order first, a boss it left out is added after
     the one listed before it; "optional" follows the article when it marks a boss as rare."""
@@ -163,6 +246,15 @@ def complete_guide(bosses: list[dict], listed: list[tuple[str, bool]]) -> list[d
         if b["name"].lower() in rare:
             b["optional"] = True
     return out
+
+
+def parse_warnings(raw: str) -> list[str]:
+    m = re.search(r"\{.*\}", raw, re.S)
+    try:
+        data = json.loads(m.group(0)) if m else {}
+    except ValueError:
+        return []
+    return [str(w).strip() for w in (data.get("warnings") or []) if str(w).strip()][:3]
 
 
 def parse_guide(raw: str) -> list[dict]:
@@ -197,31 +289,43 @@ def build_guide(zone: str, llm, out_dir: Optional[Path] = None) -> Optional[Path
     names = "; ".join(n + (" (rare, optional)" if o else "") for n, o in listed)
     prompt = f"Dungeon: {zone}\n" + (f"Bosses listed by the wiki: {names}\n" if names else "") + f"\n{text}"
     raw, _ = llm.chat([{"role": "system", "content": BUILD_SYSTEM},
-                       {"role": "user", "content": prompt}], max_tokens=1800, timeout=600)
-    bosses = complete_guide(parse_guide(raw), listed)
+                       {"role": "user", "content": prompt}], max_tokens=3500, timeout=900)
+    try:
+        bosses, warnings = parse_guide(raw), parse_warnings(raw)
+    except ValueError as exc:
+        if not listed:
+            raise
+        log.warning("%s: the model's answer is unusable (%s) - only the wiki's list of bosses", zone, exc)
+        bosses, warnings = [], []
+    bosses = order_bosses(complete_guide(bosses, listed), walkthrough_text(page), wiki_finals(page))
     out_dir = out_dir or _guide_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"{_slug(zone)}.json"
     path.write_text(json.dumps({"zone": zone, "source": page.get("title", ""), "made": time.strftime("%Y-%m-%d"),
-                                "bosses": bosses}, ensure_ascii=False, indent=2), encoding="utf-8")
+                                "bosses": bosses, "warnings": warnings}, ensure_ascii=False, indent=2),
+                    encoding="utf-8")
     return path
 
 
 # --------------------------------------------------------------------------- in the game
 
 class DungeonGuide:
-    def __init__(self, say: Callable[[str], object], guide_dir: Optional[Path] = None):
+    def __init__(self, say: Callable[[str], object], guide_dir: Optional[Path] = None,
+                 overrides: Optional[Path] = None):
         self.say = say
         self.guide_dir = guide_dir or _guide_dir()
+        self.overrides = overrides  # None = the repo's wvt/data/dungeon_overrides.json
         self.zone = ""
         self.bosses: list[dict] = []
         self.killed: set[str] = set()
         self.told: set[str] = set()
         self.in_combat = False
-        self._cache: dict[str, Optional[list]] = {}
+        self.warnings: list[str] = []
+        self._cache: dict[str, Optional[tuple]] = {}
 
     # ---- data
     def load(self, zone: str) -> Optional[list]:
+        """The bosses of a dungeon (generated guide + the hand-made fixes); its warnings go to ``_cache`` too."""
         if zone not in self._cache:
             self._cache[zone] = None
             for name in _names(zone):
@@ -229,11 +333,14 @@ class DungeonGuide:
                 if not path.exists():
                     continue
                 try:
-                    self._cache[zone] = json.loads(path.read_text(encoding="utf-8"))["bosses"]
+                    data = json.loads(path.read_text(encoding="utf-8"))
+                    self._cache[zone] = apply_overrides(zone, data["bosses"], list(data.get("warnings") or []),
+                                                       path=self.overrides)
                 except (OSError, ValueError, KeyError):
                     log.warning("broken dungeon guide %s", path)
                 break
-        return self._cache[zone]
+        got = self._cache[zone]
+        return got[0] if got else None
 
     def match(self, name: str) -> Optional[dict]:
         key = name.strip().lower()
@@ -262,6 +369,8 @@ class DungeonGuide:
             text += f". Pierwszy: {first['name']}."
             if first["before"]:
                 text += " " + first["before"]
+        if self.warnings:
+            text = text.rstrip(".") + ". Uwaga: " + self.warnings[0]
         return text if text.endswith((".", "!")) else text + "."
 
     def status(self) -> str:
@@ -282,6 +391,7 @@ class DungeonGuide:
         self.zone = zone
         bosses = self.load(zone) if zone else None
         self.bosses, self.killed, self.told = list(bosses or []), set(), set()
+        self.warnings = list(self._cache[zone][1]) if bosses and self._cache.get(zone) else []
         if not self.bosses:
             return None
         text = self.intro()
@@ -334,6 +444,8 @@ class DungeonGuide:
         nxt = self.next_boss()
         next_line = (f"Następny boss do zabicia (bossowie opcjonalni są do pominięcia): {nxt['name']}."
                      if nxt else "Wszyscy obowiązkowi bossowie są pokonani.")
+        if self.warnings:
+            next_line += "\nOstrzeżenia: " + " ".join(self.warnings)
         system = ANSWER_SYSTEM.format(zone=self.zone, lines="\n".join(lines), next_line=next_line)
         out = llm_text([{"role": "system", "content": system}, {"role": "user", "content": polish}],
                        max_tokens=140, temperature=0.2)

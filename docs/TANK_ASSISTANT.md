@@ -110,22 +110,25 @@ Lua/Python, `/wvt tanktest`, callback Tank Commander, cel/śmierć bossa). Stan:
 - Przewodniki są tylko dla Deadmines i Stockade; `data/` jest w `.gitignore`, więc pliki nie są w repo.
 
 ## Następne kroki (po kolei)
-1. **Kolejność i braki bossów bez zgadywania.** Dodać ręczne poprawki przewodników: plik w repo, np.
+1. ~~**Kolejność i braki bossów bez zgadywania.**~~ (zrobione: `wvt/data/dungeon_overrides.json`) Dodać ręczne poprawki przewodników: plik w repo, np.
    `wvt/data/dungeon_overrides.json` (kolejność, `optional`, dodatkowe „before”, np. Gunpowder w Deadmines,
    Bazil Thredd jako ostatni w Stockade), nakładany w `DungeonGuide.load()` po pliku z `data/`. Z testami.
-2. **Kolejność z prozy wiki.** W `build_guide` posortować bossów wg pierwszego wystąpienia nazwy w sekcji
+2. ~~**Kolejność z prozy wiki.**~~ (zrobione: `order_bosses`) W `build_guide` posortować bossów wg pierwszego wystąpienia nazwy w sekcji
    „Guide” (gdy jest), zanim trafią do modelu; test na fragmencie tekstu Deadmines.
-3. **Mniej gadania asystentki.** Opcja `assistant.local_voice_events` (domyślnie tylko odpowiedzi na pytania
+3. ~~**Mniej gadania asystentki.**~~ (zrobione: `assistant.local_voice_comments`) Opcja `assistant.local_voice_events` (domyślnie tylko odpowiedzi na pytania
    i przewodnik, bez spontanicznych komentarzy, gdy mówi gosia). Z testem.
-4. **Patrole jako ostrzeżenie przy bossie.** Wyciągać z „Notes” zdania o patrolach („patrol”, „wander”) do
+4. ~~**Patrole jako ostrzeżenie przy bossie.**~~ (zrobione jako `warnings` przewodnika) Wyciągać z „Notes” zdania o patrolach („patrol”, „wander”) do
    „before” następnego bossa; test na notatce Deadmines („After defeating each of the first three bosses…”).
-5. **Zasady lootu.** Aplikacja już dostaje `TYPE_LOOT` (rzuty). Reguła: need na item nie dla klasy/roli gracza
+5. ~~**Zasady lootu.**~~ (zrobione: `wvt/loot_rules.py`, do sprawdzenia w grze) Aplikacja już dostaje `TYPE_LOOT` (rzuty). Reguła: need na item nie dla klasy/roli gracza
    (np. hunter need na item healera) → krótki komunikat dla lidera, bez akcji w grze. Najpierw przeczytać
    `wvt/assistant.py` (`_on_loot`) i `wvt/loot.py`.
 6. **Przewodniki dla wszystkich dungeonów** (`--all`) robi się na komputerze użytkownika (potrzebny model
    i baza wiki), zdalnie tylko poprawki kodu.
 
 ## Dziennik
+- 2026-12-02 noc: „Straciłeś aggro” solo (log: `[1:?/0]` = LOST bez nikogo z grupy) – LOST/WARN tylko w grupie i gdy wiadomo, kto z grupy ma moba. Kod tanka w Core.lua w bloku `do … end` (tabela `TK`), bo główny chunk przekroczył 200 zmiennych lokalnych.
+- 2026-12-02 noc: reguły lootu (`wvt/loot_rules.py`): addon wysyła klasy grupy (`TANK_MEMBER`) i linie Need (`TANK_NEED`, wzorzec z `LOOT_ROLL_NEED`); gosia mówi liderowi, gdy klasa nie może używać przedmiotu albo przedmiot wyraźnie bardziej pasuje innej klasie. Działa też w trybie tank (rzuty na loot są tam przepuszczane).
+- 2026-12-02 noc: przewodniki: kolejność bossów z sekcji „Guide” wiki, finałowy boss na końcu, ostrzeżenia (`warnings`, pierwsze mówione po wejściu), ręczne poprawki `wvt/data/dungeon_overrides.json`, gdy model zawiedzie – sama lista bossów z wiki.
 - 2026-12-02 wieczór: nadal „Straciłeś aggro” przy zbieraniu mobów – przez pierwsze 3 s walki (PLAYER_REGEN_DISABLED) LOST/WARN czekają; HEALER od razu. Okno aplikacji 0,3 s. W logu `tank:` widać, kogo dotyczył alert (kind:imię/klasa).
 - 2026-12-02 wieczór: fałszywe „Straciłeś aggro” przy pullu (Tank Commander eskaluje od razu) – addon czeka, aż alert się utrzyma (LOST/WARN 1 s, HEALER 0,4 s) i pyta GetUnitAlert ponownie.
 - 2026-12-02 wieczór: asystentka głosem tylko odpowiada na pytania (komentarze tekstem), tryb `/wvt asystent tank`.

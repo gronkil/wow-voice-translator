@@ -82,7 +82,9 @@ TYPE_TANK = 12  # an alert of the Tank Commander addon (aggro lost / about to be
 TANK_CLEAR, TANK_LOST, TANK_WARN, TANK_HEALER = 0, 1, 2, 3
 TANK_TARGET = 4  # out of combat the player targeted an elite / boss (name = the mob): time for its tactics
 TANK_BOSS_DOWN = 5  # a boss died (name = the boss): time to say which one is next
-MAX_TANK_NAME_BYTES = 48
+TANK_MEMBER = 6  # a party member and its class (name = the member): the loot rules need the classes
+TANK_NEED = 7  # somebody chose Need (name = "<who>	<item name>")
+MAX_TANK_NAME_BYTES = 96
 TANK_FIXED_BYTES = 10  # magic 2 + version/type 2 + seq 2 + kind 1 + class 1 + flags 1 + name length 1 (+ name, checksum 2)
 
 FLAG_SECRET = 0x01  # message text is a Midnight "secret value" – unreadable for addons

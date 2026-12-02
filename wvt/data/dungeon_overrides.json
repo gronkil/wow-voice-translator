@@ -1,0 +1,19 @@
+{
+  "_doc": "Ręczne poprawki przewodników (wvt/dungeon_guide.py, apply_overrides). Klucz = slug nazwy dungeonu. Tylko fakty z wiki.",
+  "deadmines": {
+    "bosses": {
+      "Mr. Smite": {
+        "before": "Przed drzwiami do doków weź z wnęki Defias Gunpowder: proch otwiera drzwi, ale wybuch alarmuje Mr. Smite'a. Łotrzyk może otworzyć zamek po cichu."
+      },
+      "Cookie": {"optional": false}
+    },
+    "warnings": [
+      "Po każdym z pierwszych trzech bossów po sali i kopalni krąży 2–3 elitarnych Defiasów, uważaj przy powrocie."
+    ]
+  },
+  "stormwind_stockade": {
+    "bosses": {
+      "Bruegal Ironknuckle": {"optional": true}
+    }
+  }
+}

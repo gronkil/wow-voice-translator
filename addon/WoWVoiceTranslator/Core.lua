@@ -1293,6 +1293,8 @@ local function LootBytes()
 	return nil
 end
 
+local TK = {} -- Tank Commander alerts, dungeon guide signals, loot rules (see the block below)
+do
 ---------------------------------------------------------------------------- assistant: Tank Commander alerts
 
 -- Tank Commander (a separate addon) tells us when a mob goes for the healer or the tank loses / is about to lose
@@ -1353,8 +1355,12 @@ local function ConfirmTankAlerts(now)
 			if api and type(api.GetUnitAlert) == "function" then
 				ok, still, n, c = pcall(api.GetUnitAlert, key)
 			end
-			if ok and still == p.alert then
-				QueueTankAlert(p.kind, Plain(n, "string"), Plain(c, "string"))
+			local name, cls = Plain(n, "string"), Plain(c, "string")
+			if ok and still == p.alert and p.kind ~= P.TANK_HEALER
+				and (not IsTrue(SafeCall(IsInGroup)) or (not name and not cls)) then
+				tankStats.dropped = tankStats.dropped + 1 -- solo, or nobody of the party has it: nobody took aggro
+			elseif ok and still == p.alert then
+				QueueTankAlert(p.kind, name, cls)
 			else
 				tankStats.dropped = tankStats.dropped + 1
 			end
@@ -1380,13 +1386,60 @@ end
 local TARGET_REPEAT_SECONDS = 30
 local lastTargetSent, lastTargetAt, bossTarget = nil, -1000, nil
 
-local function QueueTank(kind, name)
+local function QueueTank(kind, name, classFile)
 	if #tankQueue >= TANK_QUEUE_MAX then
 		table.remove(tankQueue, 1)
 		tankStats.dropped = tankStats.dropped + 1
 	end
-	tankQueue[#tankQueue + 1] = { type = P.TYPE_TANK, kind = kind, classID = 0, flags = 0, name = name or "" }
+	tankQueue[#tankQueue + 1] = {
+		type = P.TYPE_TANK, kind = kind, classID = classFile and TANK_CLASS_ID[classFile] or 0, flags = 0,
+		name = name or "",
+	}
 	tankStats.queued = tankStats.queued + 1
+end
+
+-- loot rules: the classes of the party (sent when they change) and who chose Need on what. The game's own format
+-- string (LOOT_ROLL_NEED, "%s has selected Need for: %s") makes the pattern, so any client language works.
+local rosterSent = {}
+
+local function SendRoster()
+	local now = {}
+	for i = 1, 4 do
+		local unit = "party" .. i
+		local name = Plain(SafeCall(UnitName, unit), "string")
+		local _, classFile = SafeCall(UnitClass, unit)
+		classFile = Plain(classFile, "string")
+		if name and name ~= "" and classFile then
+			now[name] = classFile
+			if rosterSent[name] ~= classFile then
+				QueueTank(P.TANK_MEMBER, name, classFile)
+			end
+		end
+	end
+	rosterSent = now
+end
+
+local function RollPattern(fmt)
+	if type(fmt) ~= "string" or not string.find(fmt, "%s", 1, true) then
+		return nil
+	end
+	local p = strgsub(fmt, "%%s", "WVTSLOT")
+	p = strgsub(p, "([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1")
+	return "^" .. strgsub(p, "WVTSLOT", "(.+)") .. "$"
+end
+
+local NEED_PATTERN
+local function CheckNeedRoll(text)
+	NEED_PATTERN = NEED_PATTERN or RollPattern(_G.LOOT_ROLL_NEED) or "^(.+) has selected Need for: (.+)$"
+	local plain = Plain(text, "string")
+	if not plain then
+		return
+	end
+	local who, item = strmatch(P.Trim(P.StripMarkup(plain)), NEED_PATTERN)
+	if who and item then
+		item = strgsub(strgsub(item, "^%[", ""), "%]$", "")
+		QueueTank(P.TANK_NEED, who .. "\t" .. item)
+	end
 end
 
 local ELITE = { elite = true, worldboss = true, rareelite = true, rare = true }
@@ -1443,6 +1496,20 @@ local function TankBytes()
 	end
 	return nil
 end
+
+TK.Bytes, TK.Register, TK.QueueAlert = TankBytes, RegisterTankCallback, QueueTankAlert
+TK.OnTargetChanged, TK.CheckTargetDied, TK.OnEncounterEnd = OnTargetChanged, CheckTargetDied, OnEncounterEnd
+TK.SendRoster, TK.CheckNeedRoll = SendRoster, CheckNeedRoll
+function TK.OnCombatStart(now)
+	combatStartAt = now
+end
+function TK.HasBossTarget()
+	return bossTarget ~= nil
+end
+function TK.Registered()
+	return tankRegistered
+end
+end -- of the Tank Commander block (its locals stay inside: Lua allows 200 in the main chunk)
 
 ---------------------------------------------------------------------------- assistant: bags
 
@@ -1579,9 +1646,9 @@ end
 AssistantExtra = function(now)
 	loginAt = loginAt or now
 	if db.tankOnly then
-		return TankBytes() -- tank mode: no quests, position, bags or loot on the screen
+		return TK.Bytes() or LootBytes() -- tank mode: alerts and loot rolls only (no quests, position, bags)
 	end
-	local bytes = TankBytes() or LootBytes() or PositionBytes(now) -- a tank alert is urgent; a loot roll has a timer; position: tiny
+	local bytes = TK.Bytes() or LootBytes() or PositionBytes(now) -- a tank alert is urgent; a loot roll has a timer; position: tiny
 	if bytes then
 		return bytes
 	end
@@ -1955,27 +2022,27 @@ for ev in pairs(LOOT_EVENTS) do
 end
 events:SetScript("OnEvent", function(_, event, ...)
 	if event == "PLAYER_REGEN_DISABLED" then
-		combatStartAt = GetTime() -- the pull: Tank Commander's first "lost" alerts wait out PULL_GRACE_SECONDS
+		TK.OnCombatStart(GetTime()) -- the pull: Tank Commander's first "lost" alerts wait out PULL_GRACE_SECONDS
 	end
 	if event == "PLAYER_TARGET_CHANGED" then
 		if db.assistant then
-			OnTargetChanged(GetTime())
+			TK.OnTargetChanged(GetTime())
 		end
 		return
 	elseif event == "UNIT_HEALTH" then
-		if bossTarget and (...) == "target" then
-			CheckTargetDied()
+		if TK.HasBossTarget() and (...) == "target" then
+			TK.CheckTargetDied()
 		end
 		return
 	elseif event == "ENCOUNTER_END" then
 		if db.assistant then
 			local _, encounterName, _, _, success = ...
-			OnEncounterEnd(encounterName, success)
+			TK.OnEncounterEnd(encounterName, success)
 		end
 		return
 	end
 	if event == "START_LOOT_ROLL" then
-		if db.assistant and not db.tankOnly then
+		if db.assistant then
 			local rollID = Plain((...), "number")
 			if rollID then
 				BuildLoot(rollID, 1)
@@ -1997,12 +2064,18 @@ events:SetScript("OnEvent", function(_, event, ...)
 	end
 	if STATE_EVENT_SET[event] then
 		stateDirty = true
+		if db.assistant and (event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_ENTERING_WORLD") then
+			TK.SendRoster() -- the classes of the party, for the loot rules
+		end
 		if event == "BAG_UPDATE_DELAYED" then
 			bagDirty = true
 		elseif event == "PLAYER_EQUIPMENT_CHANGED" then
 			bagDirty, bagWorn = true, {} -- the comparisons of what you carry changed
 		end
 		return
+	end
+	if event == "CHAT_MSG_LOOT" and db.assistant then
+		TK.CheckNeedRoll((...))
 	end
 	if LOOT_EVENTS[event] then
 		if db.assistant and not db.tankOnly then
@@ -2036,7 +2109,7 @@ events:SetScript("OnEvent", function(_, event, ...)
 	elseif event == "PLAYER_LOGIN" then
 		UpdateGeometry()
 		CreatePanel()
-		RegisterTankCallback()
+		TK.Register()
 		Print("aktywny. Najedz myszka na linie czatu, aby zobaczyc tlumaczenie (/wvt - pomoc).")
 	else
 		UpdateGeometry()
@@ -2095,13 +2168,13 @@ SlashCmdList["WOWVOICETRANSLATOR"] = function(msg)
 		GroupCommand(cmd, rest)
 	elseif cmd == "tanktest" then
 		-- the same road as a real Tank Commander alert: two lost mobs (hunter, shaman) at once, a healer alert later
-		QueueTankAlert(P.TANK_LOST, nil, "HUNTER")
-		QueueTankAlert(P.TANK_LOST, nil, "SHAMAN")
+		TK.QueueAlert(P.TANK_LOST, nil, "HUNTER")
+		TK.QueueAlert(P.TANK_LOST, nil, "SHAMAN")
 		if C_Timer and C_Timer.After then
-			C_Timer.After(4, function() QueueTankAlert(P.TANK_HEALER) end)
+			C_Timer.After(4, function() TK.QueueAlert(P.TANK_HEALER) end)
 		end
 		Print(("test asystenta tanka: wyslane alerty (Tank Commander %s, asystent %s)"):format(
-			tankRegistered and "podlaczony" or "NIE podlaczony", OnOff(db.assistant)))
+			TK.Registered() and "podlaczony" or "NIE podlaczony", OnOff(db.assistant)))
 	elseif cmd == "questy" or cmd == "quests" then
 		Print(("dziennik dla asystentki: %d questow, %d ze znacznikiem na mapie, ukonczonych %d, w torbach %d rzeczy (wysylane: %s)"):format(
 			questStats.quests, questStats.withMarker, doneStats.count, bagStats.items, OnOff(db.assistant)))

@@ -39,6 +39,7 @@ DEFAULTS: dict[str, Any] = {
         "rate": 2,  # -10..10, tylko sapi
         "volume": 40,  # 0..100
         "min_gap_s": 1.2,
+        "loot_rules": True,  # lider slyszy, gdy ktos da need na przedmiot nie dla swojej klasy
     },
     "assistant": {
         "enabled": True,

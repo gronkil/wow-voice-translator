@@ -488,6 +488,7 @@ class TranslatorApp:
         self.stt_server = None  # local speech-to-text service for other apps (wvt/stt_server.py)
         self.tank = None  # speaks the alerts of the Tank Commander addon (wvt/tank.py)
         self.guide = None  # dungeon guide: bosses in order, tactics (wvt/dungeon_guide.py)
+        self.loot_rules = None  # who chose Need on an item not for them (wvt/loot_rules.py)
         self.llm = None
         self.translator = None
         self.pipeline: Optional[PushToTalkPipeline] = None
@@ -565,6 +566,10 @@ class TranslatorApp:
                 from .dungeon_guide import DungeonGuide
 
                 self.guide = DungeonGuide(self.tank.say_info)
+            if self.cfg.get("tank.loot_rules", True):
+                from .loot_rules import LootRules
+
+                self.loot_rules = LootRules(self.tank.say_info)
         except Exception:
             log.exception("tank assistant failed to start")
 
@@ -714,16 +719,26 @@ class TranslatorApp:
                 if pkt.tank is not None and pkt.tank.kind in (protocol.TANK_TARGET, protocol.TANK_BOSS_DOWN):
                     if self.guide is not None:
                         self.guide.on_tank(pkt.tank)
+                elif pkt.tank is not None and pkt.tank.kind in (protocol.TANK_MEMBER, protocol.TANK_NEED):
+                    if self.loot_rules is not None:
+                        self.loot_rules.on_tank(pkt.tank)
                 elif self.tank is not None:
                     self.tank.on_packet(pkt)
             except Exception:
                 log.exception("tank assistant failed")
             return
-        if pkt.type == protocol.TYPE_STATE and pkt.state is not None and self.guide is not None:
-            try:
-                self.guide.on_state(pkt.state)
-            except Exception:
-                log.exception("dungeon guide failed")
+        try:
+            if pkt.type == protocol.TYPE_STATE and pkt.state is not None:
+                if self.guide is not None:
+                    self.guide.on_state(pkt.state)
+                if self.loot_rules is not None:
+                    self.loot_rules.on_state(pkt.state)
+            elif self.loot_rules is not None and pkt.type == protocol.TYPE_LOOT and pkt.loot is not None:
+                self.loot_rules.on_loot(pkt.loot)
+            elif self.loot_rules is not None and pkt.type == protocol.TYPE_PLAYER and pkt.player is not None:
+                self.loot_rules.on_player(pkt.player)
+        except Exception:
+            log.exception("dungeon guide / loot rules failed")
         try:  # chat log (the assistant's memory, the translator's context) and game state
             if self.assistant is not None:
                 self.assistant.on_packet(pkt)  # its log is self.chat_log

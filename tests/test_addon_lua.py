@@ -958,10 +958,22 @@ def test_tank_commander_alerts_reach_the_app_with_class_and_name(voice):
     assert tanks == [P.TankAlert(P.TANK_HEALER, 5, 0, "Rey")]  # still reported after the wait: sent
 
 
+TC_NOW_MOCK = r"""
+WVT_TC_NOW = {}
+WVT_IN_GROUP = true
+function IsInGroup() return WVT_IN_GROUP end
+function TankCommanderAPI.GetUnitAlert(key)
+	local a = WVT_TC_NOW[key]
+	if a == "LOST" or a == "WARN" then return a, "Legolas", "HUNTER" end
+	return a
+end
+"""
+
+
 def test_a_moment_of_lost_aggro_at_the_pull_is_not_sent(voice):
     rt, g, mock, _, _ = voice
     rt.execute(TANK_API_MOCK)
-    rt.execute('function TankCommanderAPI.GetUnitAlert(key) return WVT_TC_NOW[key] end WVT_TC_NOW = {}')
+    rt.execute(TC_NOW_MOCK)
     fire(mock, "PLAYER_LOGIN")
     cb = g.TankCommanderAPI.cbs["WoWVoiceTranslator"]
     cb("ALERT_CHANGED", "Creature-0-1", "LOST")  # the pull: the mob hits someone else for a moment
@@ -1030,7 +1042,7 @@ def test_tank_mode_sends_only_state_and_tank_alerts(voice):
 def test_lost_aggro_waits_out_the_pull_but_a_healer_alert_does_not(voice):
     rt, g, mock, _, _ = voice
     rt.execute(TANK_API_MOCK)
-    rt.execute('function TankCommanderAPI.GetUnitAlert(key) return WVT_TC_NOW[key] end WVT_TC_NOW = {}')
+    rt.execute(TC_NOW_MOCK)
     fire(mock, "PLAYER_LOGIN")
     cb = g.TankCommanderAPI.cbs["WoWVoiceTranslator"]
     fire(mock, "PLAYER_REGEN_DISABLED")  # the pull
@@ -1041,3 +1053,43 @@ def test_lost_aggro_waits_out_the_pull_but_a_healer_alert_does_not(voice):
     assert early == [P.TANK_HEALER]  # the healer at once, "lost" not during the first seconds
     late = [p.tank.kind for p in _collect(g, mock, 2) if p.type == P.TYPE_TANK]
     assert late == [P.TANK_LOST]  # still lost after the grace: said then
+
+
+ROSTER_MOCK = r"""
+WVT_PARTY = { party1 = { "Legolas", "Hunter", "HUNTER" }, party2 = { "Rey", "Priest", "PRIEST" } }
+local unitName0, unitClass0 = UnitName, UnitClass
+function UnitName(u) local p = WVT_PARTY[u] if p then return p[1] end return unitName0(u) end
+function UnitClass(u) local p = WVT_PARTY[u] if p then return p[2], p[3] end if unitClass0 then return unitClass0(u) end end
+"""
+
+
+def test_party_classes_and_need_rolls_reach_the_app(voice):
+    rt, g, mock, _, slash = voice
+    rt.execute(ROSTER_MOCK)
+    slash("asystent tank")  # loot rolls must work in tank mode too
+    fire(mock, "GROUP_ROSTER_UPDATE")
+    fire(mock, "GROUP_ROSTER_UPDATE")  # nothing changed: not sent again
+    link = "|cff1eff00|Hitem:6575::::::::20:::::|h[Gloves of the Monkey]|h|r"
+    fire(mock, "CHAT_MSG_LOOT", f"Legolas has selected Need for: {link}", "", "", "", "", "", "", "", "", "", "",
+         "Player-1-LEG")
+    tanks = [(p.tank.kind, p.tank.name, p.tank.class_id) for p in _collect(g, mock, 3) if p.type == P.TYPE_TANK]
+    assert tanks == [(P.TANK_MEMBER, "Legolas", 3), (P.TANK_MEMBER, "Rey", 5),
+                     (P.TANK_NEED, "Legolas\tGloves of the Monkey", 0)]
+
+
+def test_no_lost_aggro_solo_or_when_nobody_of_the_party_has_the_mob(voice):
+    rt, g, mock, _, _ = voice
+    rt.execute(TANK_API_MOCK)
+    rt.execute(TC_NOW_MOCK)
+    rt.execute('local f = TankCommanderAPI.GetUnitAlert function TankCommanderAPI.GetUnitAlert(k) '
+               'if k == "Creature-0-9" then return WVT_TC_NOW[k] end return f(k) end')
+    fire(mock, "PLAYER_LOGIN")
+    cb = g.TankCommanderAPI.cbs["WoWVoiceTranslator"]
+    g.WVT_IN_GROUP = False
+    g.WVT_TC_NOW["Creature-0-1"] = "LOST"
+    cb("ALERT_CHANGED", "Creature-0-1", "LOST")  # solo: nobody could take it from the tank
+    assert [p for p in _collect(g, mock, 2) if p.type == P.TYPE_TANK] == []
+    g.WVT_IN_GROUP = True
+    g.WVT_TC_NOW["Creature-0-9"] = "LOST"
+    cb("ALERT_CHANGED", "Creature-0-9", "LOST")  # in a group, but the mob is on nobody we know
+    assert [p for p in _collect(g, mock, 2) if p.type == P.TYPE_TANK] == []
