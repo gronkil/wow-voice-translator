@@ -70,10 +70,13 @@ def test_same_alert_is_not_repeated_before_its_cooldown():
     a, sp, clock = make()
     assert a.on_packet(pkt(P.TANK_LOST, cls=3)) == "Straciłeś aggro: łowca!"
     clock.t += 1.0
-    assert a.on_packet(pkt(P.TANK_LOST, cls=3)) is None  # cooldown 2.5 s
-    clock.t += 5.0
+    assert a.on_packet(pkt(P.TANK_LOST, cls=3)) is None  # cooldown 6 s
+    clock.t += 6.0
+    assert a.on_packet(pkt(P.TANK_LOST, cls=3)) is None  # the same sentence within 15 s
+    assert a.on_packet(pkt(P.TANK_LOST, cls=2)) == "Straciłeś aggro: paladyn!"  # another class: said
+    clock.t += 20.0
     assert a.on_packet(pkt(P.TANK_LOST, cls=3)) == "Straciłeś aggro: łowca!"
-    assert len(sp.said) == 2 and a.skipped == 1
+    assert len(sp.said) == 3 and a.skipped == 2
 
 
 def test_less_urgent_alert_waits_but_a_healer_alert_cuts_in():

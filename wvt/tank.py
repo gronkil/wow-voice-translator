@@ -26,7 +26,8 @@ CLASS_NAMES = {1: "wojownik", 2: "paladyn", 3: "łowca", 4: "łotrzyk", 5: "kap�
 
 # higher number = more urgent; an urgent alert may cut off a less urgent sentence that is still being spoken
 PRIORITY = {protocol.TANK_HEALER: 3, protocol.TANK_LOST: 2, protocol.TANK_WARN: 1}
-DEFAULT_COOLDOWNS = {protocol.TANK_HEALER: 3.0, protocol.TANK_LOST: 2.5, protocol.TANK_WARN: 4.0}
+DEFAULT_COOLDOWNS = {protocol.TANK_HEALER: 4.0, protocol.TANK_LOST: 6.0, protocol.TANK_WARN: 8.0}
+SAME_SENTENCE_SECONDS = 15.0  # "Straciłeś aggro: paladyn!" again only after this (a busy pull repeats it)
 
 
 def _classes(alerts: list) -> list[str]:
@@ -258,6 +259,7 @@ class TankAssistant:
         self._timer_on = False
         self._lock = threading.Lock()
         self._last_kind_at: dict[int, float] = {}
+        self._last_text_at: dict[str, float] = {}
         self._speaking_until = 0.0
         self._speaking_priority = 0
         self.spoken = 0
@@ -295,6 +297,9 @@ class TankAssistant:
         if now - self._last_kind_at.get(top, -1e9) < self.cooldowns.get(top, 3.0):
             self.skipped += 1
             return None  # the same kind of alert again too soon
+        if now - self._last_text_at.get(text, -1e9) < SAME_SENTENCE_SECONDS:
+            self.skipped += 1
+            return None  # the very same sentence was said a moment ago
         busy = now < self._speaking_until
         if busy and prio <= self._speaking_priority:
             self.skipped += 1
@@ -305,6 +310,7 @@ class TankAssistant:
             self.skipped += 1
             return None
         self._last_kind_at[top] = now
+        self._last_text_at[text] = now
         self._speaking_priority = prio
         self._speaking_until = now + self.min_gap + 0.06 * len(text)
         self.spoken += 1
