@@ -954,9 +954,25 @@ def test_tank_commander_alerts_reach_the_app_with_class_and_name(voice):
     cb = g.TankCommanderAPI.cbs["WoWVoiceTranslator"]
     assert cb is not None
     cb("ALERT_CHANGED", "Creature-0-1", "HEALER")
-    cb("ALERT_CHANGED", "Creature-0-1", None)  # the end of an alert is not sent
     tanks = [p.tank for p in _collect(g, mock, 3) if p.type == P.TYPE_TANK]
-    assert tanks == [P.TankAlert(P.TANK_HEALER, 5, 0, "Rey")]
+    assert tanks == [P.TankAlert(P.TANK_HEALER, 5, 0, "Rey")]  # still reported after the wait: sent
+
+
+def test_a_moment_of_lost_aggro_at_the_pull_is_not_sent(voice):
+    rt, g, mock, _, _ = voice
+    rt.execute(TANK_API_MOCK)
+    rt.execute('function TankCommanderAPI.GetUnitAlert(key) return WVT_TC_NOW[key] end WVT_TC_NOW = {}')
+    fire(mock, "PLAYER_LOGIN")
+    cb = g.TankCommanderAPI.cbs["WoWVoiceTranslator"]
+    cb("ALERT_CHANGED", "Creature-0-1", "LOST")  # the pull: the mob hits someone else for a moment
+    _collect(g, mock, 0.5)
+    cb("ALERT_CHANGED", "Creature-0-1", None)  # the tank has it now
+    cb("ALERT_CHANGED", "Creature-0-2", "LOST")  # Tank Commander says LOST, but no longer when asked again
+    assert [p for p in _collect(g, mock, 3) if p.type == P.TYPE_TANK] == []
+    g.WVT_TC_NOW["Creature-0-3"] = "LOST"
+    cb("ALERT_CHANGED", "Creature-0-3", "LOST")  # a real loss: it lasts
+    tanks = [p.tank.kind for p in _collect(g, mock, 3) if p.type == P.TYPE_TANK]
+    assert tanks == [P.TANK_LOST]
 
 
 TARGET_MOCK = r"""

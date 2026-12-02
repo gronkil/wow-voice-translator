@@ -1307,23 +1307,13 @@ local TANK_QUEUE_MAX = 6
 local tankQueue, tankSeq, tankRegistered = {}, 0, false
 local tankStats = { seen = 0, queued = 0, dropped = 0 }
 
-local function OnTankAlert(event, key, alert)
-	if event ~= "ALERT_CHANGED" then
-		return
-	end
-	local kind = Plain(alert, "string") and TANK_KIND[alert]
-	if not kind then
-		return -- the alert ended or is not one we know: the app only needs the starts
-	end
-	tankStats.seen = tankStats.seen + 1
-	local name, classFile
-	local api = _G.TankCommanderAPI
-	if api and type(api.GetUnitAlert) == "function" then
-		local ok, _, n, c = pcall(api.GetUnitAlert, key)
-		if ok then
-			name, classFile = Plain(n, "string"), Plain(c, "string")
-		end
-	end
+-- Tank Commander escalates at once and calms down after 0.7 s, so the first moment of a pull often shows "LOST" while
+-- the tank is only building threat. An alert is therefore passed on only when it is still there after a short wait
+-- (asked again with GetUnitAlert); one that ended in the meantime is forgotten.
+local TANK_CONFIRM_SECONDS = { [P.TANK_LOST] = 1.0, [P.TANK_WARN] = 1.0, [P.TANK_HEALER] = 0.4 }
+local tankPending = {} -- key -> { kind, alert, at }
+
+local function QueueTankAlert(kind, name, classFile)
 	if #tankQueue >= TANK_QUEUE_MAX then
 		table.remove(tankQueue, 1) -- the oldest is the least useful: it is already history
 		tankStats.dropped = tankStats.dropped + 1
@@ -1333,6 +1323,38 @@ local function OnTankAlert(event, key, alert)
 		name = name or "",
 	}
 	tankStats.queued = tankStats.queued + 1
+end
+
+local function OnTankAlert(event, key, alert)
+	if event ~= "ALERT_CHANGED" or type(key) ~= "string" then
+		return
+	end
+	local kind = Plain(alert, "string") and TANK_KIND[alert]
+	if not kind then
+		tankPending[key] = nil -- the alert ended before it was confirmed: it was only a moment of the pull
+		return
+	end
+	tankStats.seen = tankStats.seen + 1
+	tankPending[key] = { kind = kind, alert = alert, at = GetTime() }
+end
+
+-- alerts that lasted long enough (and that Tank Commander still reports) go to the queue
+local function ConfirmTankAlerts(now)
+	local api = _G.TankCommanderAPI
+	for key, p in pairs(tankPending) do
+		if now - p.at >= (TANK_CONFIRM_SECONDS[p.kind] or 1.0) then
+			tankPending[key] = nil
+			local ok, still, n, c
+			if api and type(api.GetUnitAlert) == "function" then
+				ok, still, n, c = pcall(api.GetUnitAlert, key)
+			end
+			if ok and still == p.alert then
+				QueueTankAlert(p.kind, Plain(n, "string"), Plain(c, "string"))
+			else
+				tankStats.dropped = tankStats.dropped + 1
+			end
+		end
+	end
 end
 
 -- called once the other addons are loaded; true when Tank Commander is there and accepted our callback
@@ -1405,6 +1427,9 @@ local function OnEncounterEnd(encounterName, success)
 end
 
 local function TankBytes()
+	if next(tankPending) then
+		ConfirmTankAlerts(GetTime())
+	end
 	local t = table.remove(tankQueue, 1)
 	if t then
 		tankSeq = (tankSeq + 1) % 65536
@@ -2062,11 +2087,10 @@ SlashCmdList["WOWVOICETRANSLATOR"] = function(msg)
 		GroupCommand(cmd, rest)
 	elseif cmd == "tanktest" then
 		-- the same road as a real Tank Commander alert: two lost mobs (hunter, shaman) at once, a healer alert later
-		OnTankAlert("ALERT_CHANGED", "wvt-test-1", "LOST")
-		OnTankAlert("ALERT_CHANGED", "wvt-test-2", "LOST")
-		tankQueue[#tankQueue].classID, tankQueue[#tankQueue - 1].classID = 7, 3
+		QueueTankAlert(P.TANK_LOST, nil, "HUNTER")
+		QueueTankAlert(P.TANK_LOST, nil, "SHAMAN")
 		if C_Timer and C_Timer.After then
-			C_Timer.After(4, function() OnTankAlert("ALERT_CHANGED", "wvt-test-3", "HEALER") end)
+			C_Timer.After(4, function() QueueTankAlert(P.TANK_HEALER) end)
 		end
 		Print(("test asystenta tanka: wyslane alerty (Tank Commander %s, asystent %s)"):format(
 			tankRegistered and "podlaczony" or "NIE podlaczony", OnOff(db.assistant)))
