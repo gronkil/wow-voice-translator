@@ -30,6 +30,7 @@ log = logging.getLogger(__name__)
 GUIDE_SECTIONS = ("guide", "encounter", "boss", "strateg", "tactic", "notes", "walkthrough", "instigator")
 BOSS_SECTIONS = ("instigator", "boss")
 MAX_SOURCE_CHARS = 9000
+BUILD_ATTEMPTS = 3
 INTRO_REPEAT_SECONDS = 600  # the same dungeon's intro at most every 10 minutes
 BIG_DUNGEON = 15  # more bosses than this: the intro does not list, it only warns that the place is big
 
@@ -299,7 +300,14 @@ def parse_guide(raw: str) -> list[dict]:
     return out
 
 
-def build_guide(zone: str, llm, out_dir: Optional[Path] = None) -> Optional[Path]:
+def _tactics_count(path: Path) -> int:
+    try:
+        return sum(1 for b in json.loads(path.read_text(encoding="utf-8"))["bosses"] if b.get("tactics"))
+    except (OSError, ValueError, KeyError):
+        return 0
+
+
+def build_guide(zone: str, llm, out_dir: Optional[Path] = None, force: bool = False) -> Optional[Path]:
     page = find_page(zone)
     if page is None:
         log.warning("no wiki page for %s in the knowledge base", zone)
@@ -311,19 +319,29 @@ def build_guide(zone: str, llm, out_dir: Optional[Path] = None) -> Optional[Path
     listed = wiki_bosses(page)
     names = "; ".join(n + (" (rare, optional)" if o else "") for n, o in listed)
     prompt = f"Dungeon: {zone}\n" + (f"Bosses listed by the wiki: {names}\n" if names else "") + f"\n{text}"
-    raw, _ = llm.chat([{"role": "system", "content": BUILD_SYSTEM},
-                       {"role": "user", "content": prompt}], max_tokens=3500, timeout=900)
-    try:
-        bosses, warnings = parse_guide(raw), parse_warnings(raw)
-    except ValueError as exc:
+    bosses, warnings, error = [], [], None
+    for attempt in range(BUILD_ATTEMPTS):  # a broken JSON is retried, with a little randomness (0 gives the same)
+        raw, _ = llm.chat([{"role": "system", "content": BUILD_SYSTEM},
+                           {"role": "user", "content": prompt}], max_tokens=3500, timeout=900,
+                          temperature=0.0 if attempt == 0 else 0.3)
+        try:
+            bosses, warnings, error = parse_guide(raw), parse_warnings(raw), None
+            break
+        except ValueError as exc:
+            error = exc
+            log.warning("%s: attempt %d, the model's answer is unusable (%s)", zone, attempt + 1, exc)
+    if error is not None:
         if not listed:
-            raise
-        log.warning("%s: the model's answer is unusable (%s) - only the wiki's list of bosses", zone, exc)
-        bosses, warnings = [], []
+            raise error
+        log.warning("%s: only the wiki's list of bosses", zone)
     bosses = order_bosses(complete_guide(bosses, listed), walkthrough_text(page), wiki_finals(page))
     out_dir = out_dir or _guide_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"{_slug(zone)}.json"
+    old = _tactics_count(path)
+    if old > sum(1 for b in bosses if b["tactics"]) and not force:
+        log.warning("%s: the new guide has fewer tactics than the one on disk (%d) - kept the old one", zone, old)
+        return path
     path.write_text(json.dumps({"zone": zone, "source": page.get("title", ""), "made": time.strftime("%Y-%m-%d"),
                                 "bosses": bosses, "warnings": warnings}, ensure_ascii=False, indent=2),
                     encoding="utf-8")
@@ -545,6 +563,7 @@ def main(argv: list[str]) -> int:
     b = sub.add_parser("build")
     b.add_argument("zones", nargs="*")
     b.add_argument("--all", action="store_true")
+    b.add_argument("--force", action="store_true", help="nadpisz także lepszy przewodnik (więcej taktyk)")
     s = sub.add_parser("show")
     s.add_argument("zone")
     args = ap.parse_args(argv)
@@ -568,7 +587,7 @@ def main(argv: list[str]) -> int:
         for zone in zones:
             t0 = time.perf_counter()
             try:
-                path = build_guide(zone, llm)
+                path = build_guide(zone, llm, force=args.force)
             except Exception as exc:  # one bad answer must not stop the rest
                 print(f"  {zone}: BŁĄD {exc}")
                 continue

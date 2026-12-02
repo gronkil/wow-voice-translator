@@ -246,3 +246,29 @@ def test_wvt_dalej_says_the_next_boss_with_the_way_and_tactics(guide):
     assert g.on_tank(alert(P.TANK_ASK, "")) == ("Następny: Mr. Smite. Weź proch, żeby otworzyć drzwi do doków. "
                                                 "Przy 75% i 50% HP ogłusza całą grupę.")
     assert said[-1].startswith("Następny: Mr. Smite.")
+
+
+class _FakeLLM:
+    def __init__(self, answers):
+        self.answers, self.calls = list(answers), []
+
+    def chat(self, messages, **kw):
+        self.calls.append(kw.get("temperature"))
+        return self.answers.pop(0), {}
+
+
+def test_a_broken_answer_is_retried_and_a_worse_guide_does_not_replace_a_better_one(tmp_path, monkeypatch):
+    import wvt.dungeon_guide as dg
+
+    page = {"title": "X (Classic)", "html": "<h2><span id='G'>Guide</span></h2><p>Boss A first.</p>"}
+    monkeypatch.setattr(dg, "find_page", lambda zone: page)
+    good = '{"bosses": [{"name": "A", "optional": false, "before": "", "tactics": "Uważaj."}], "warnings": []}'
+    llm = _FakeLLM(['{"bosses": [{"name" "A"}]}', good])
+    path = dg.build_guide("X", llm, out_dir=tmp_path)
+    assert llm.calls == [0.0, 0.3]
+    assert json.loads(path.read_text(encoding="utf-8"))["bosses"][0]["tactics"] == "Uważaj."
+    worse = '{"bosses": [{"name": "A", "optional": false, "before": "", "tactics": ""}], "warnings": []}'
+    dg.build_guide("X", _FakeLLM([worse]), out_dir=tmp_path)
+    assert json.loads(path.read_text(encoding="utf-8"))["bosses"][0]["tactics"] == "Uważaj."  # kept
+    dg.build_guide("X", _FakeLLM([worse]), out_dir=tmp_path, force=True)
+    assert json.loads(path.read_text(encoding="utf-8"))["bosses"][0]["tactics"] == ""
