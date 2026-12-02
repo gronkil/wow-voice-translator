@@ -73,6 +73,17 @@ foreach ($ext in "onnx", "onnx.json") {
     }
 }
 
+Step "Przewodniki po dungeonach"
+$guidesSrc = Join-Path $PSScriptRoot "przewodniki"
+if (Test-Path $guidesSrc) {
+    $guidesDst = Join-Path $Dir "data\kb\dungeon_guides"
+    New-Item -ItemType Directory -Force $guidesDst | Out-Null
+    Copy-Item (Join-Path $guidesSrc "*.json") $guidesDst -Force
+    Write-Host ("skopiowane: " + (Get-ChildItem $guidesDst -Filter *.json).Count + " przewodnikow")
+} else {
+    Write-Host "brak folderu 'przewodniki' obok skryptu - przewodnik po dungeonach bedzie milczal"
+}
+
 Step "Ustawienia pod ten komputer (tryb: $Mode)"
 if ($Threads -le 0) { $Threads = [int](Get-CimInstance Win32_Processor | Measure-Object NumberOfCores -Sum).Sum }
 $settings = Join-Path $env:TEMP "wvtsettings.py"

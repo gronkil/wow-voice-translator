@@ -22,3 +22,6 @@ tests/audio/
 /youtube/
 *.mkv
 *.mp4
+
+# paczki instalacyjne (scripts/instaluj.ps1 + przewodniki)
+dist/
