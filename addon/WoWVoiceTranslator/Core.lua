@@ -1502,7 +1502,7 @@ end
 
 TK.Bytes, TK.Register, TK.QueueAlert = TankBytes, RegisterTankCallback, QueueTankAlert
 TK.OnTargetChanged, TK.CheckTargetDied, TK.OnEncounterEnd = OnTargetChanged, CheckTargetDied, OnEncounterEnd
-TK.SendRoster, TK.CheckNeedRoll = SendRoster, CheckNeedRoll
+TK.SendRoster, TK.CheckNeedRoll, TK.Queue = SendRoster, CheckNeedRoll, QueueTank
 function TK.OnCombatStart(now)
 	combatStartAt = now
 end
@@ -2169,6 +2169,9 @@ SlashCmdList["WOWVOICETRANSLATOR"] = function(msg)
 		Print("panel glosow: " .. (db.panelShown and "widoczny" or "ukryty"))
 	elseif cmd == "inv" or cmd == "kick" or cmd == "lead" or cmd == "raid" or cmd == "leave" or cmd == "ready" then
 		GroupCommand(cmd, rest)
+	elseif cmd == "dalej" or cmd == "next" then
+		TK.Queue(P.TANK_ASK, "") -- the app's dungeon guide says the next boss, what is on the way, its tactics
+		Print("pytam przewodnik: nastepny boss")
 	elseif cmd == "tanktest" then
 		-- the same road as a real Tank Commander alert: two lost mobs (hunter, shaman) at once, a healer alert later
 		TK.QueueAlert(P.TANK_LOST, nil, "HUNTER")
@@ -2227,7 +2230,8 @@ SlashCmdList["WOWVOICETRANSLATOR"] = function(msg)
 			)
 		)
 		Print("/wvt on | off | test | dwell <s> | say [on|off] | party [on|off] | lang en|pl | panel | voice | voicedebug")
-		Print("/wvt inv Imie1 Imie2 | kick Imie | lead Imie | raid | leave | ready | asystent [on|off] | questy")
+		Print("/wvt inv Imie1 Imie2 | kick Imie | lead Imie | raid | leave | ready | asystent [on|off|tank|pelny] | questy")
 		Print("/wvt way <mapa> <x> <y> [opis] | way clear | track <numer questa>")
+		Print("asystent tanka: /wvt dalej (nastepny boss) | asystent tank|pelny | tanktest")
 	end
 end

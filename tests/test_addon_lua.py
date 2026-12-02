@@ -1093,3 +1093,10 @@ def test_no_lost_aggro_solo_or_when_nobody_of_the_party_has_the_mob(voice):
     g.WVT_TC_NOW["Creature-0-9"] = "LOST"
     cb("ALERT_CHANGED", "Creature-0-9", "LOST")  # in a group, but the mob is on nobody we know
     assert [p for p in _collect(g, mock, 2) if p.type == P.TYPE_TANK] == []
+
+
+def test_wvt_dalej_asks_the_app_for_the_next_boss(voice):
+    _, g, mock, _, slash = voice
+    slash("dalej")
+    tanks = [p.tank.kind for p in _collect(g, mock, 2) if p.type == P.TYPE_TANK]
+    assert tanks == [P.TANK_ASK]

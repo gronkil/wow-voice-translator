@@ -84,6 +84,7 @@ TANK_TARGET = 4  # out of combat the player targeted an elite / boss (name = the
 TANK_BOSS_DOWN = 5  # a boss died (name = the boss): time to say which one is next
 TANK_MEMBER = 6  # a party member and its class (name = the member): the loot rules need the classes
 TANK_NEED = 7  # somebody chose Need (name = "<who>	<item name>")
+TANK_ASK = 8  # the player typed /wvt dalej: say the next boss of the dungeon guide
 MAX_TANK_NAME_BYTES = 96
 TANK_FIXED_BYTES = 10  # magic 2 + version/type 2 + seq 2 + kind 1 + class 1 + flags 1 + name length 1 (+ name, checksum 2)
 

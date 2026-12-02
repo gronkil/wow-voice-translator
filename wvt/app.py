@@ -716,7 +716,8 @@ class TranslatorApp:
     def _on_voice_packet(self, pkt: protocol.Packet) -> None:  # signal reader thread
         if pkt.type == protocol.TYPE_TANK:
             try:
-                if pkt.tank is not None and pkt.tank.kind in (protocol.TANK_TARGET, protocol.TANK_BOSS_DOWN):
+                if pkt.tank is not None and pkt.tank.kind in (protocol.TANK_TARGET, protocol.TANK_BOSS_DOWN,
+                                                              protocol.TANK_ASK):
                     if self.guide is not None:
                         self.guide.on_tank(pkt.tank)
                 elif pkt.tank is not None and pkt.tank.kind in (protocol.TANK_MEMBER, protocol.TANK_NEED):

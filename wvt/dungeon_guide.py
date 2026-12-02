@@ -446,7 +446,27 @@ class DungeonGuide:
         log.info("dungeon guide: %s", text)
         return text
 
+    def next_hint(self) -> str:
+        """What /wvt dalej says: the next boss, what is on the way, its tactics (no model, at once)."""
+        if not self.bosses:
+            return "Nie jesteś w dungeonie, dla którego mam przewodnik."
+        nxt = self.next_boss()
+        if nxt is None:
+            return "Wszyscy bossowie są pokonani."
+        text = f"Następny: {nxt['name']}."
+        for part in (nxt["before"], nxt["tactics"]):
+            if part:
+                text += " " + part
+        between = self.optional_before(nxt)
+        if between:
+            text += f" Po drodze opcjonalnie: {', '.join(between[:2])}."
+        return text
+
     def on_tank(self, alert: protocol.TankAlert) -> Optional[str]:
+        if alert.kind == protocol.TANK_ASK:
+            text = self.next_hint()
+            self.say(text)
+            return text
         if not self.bosses:
             return None
         boss = self.match(alert.name)

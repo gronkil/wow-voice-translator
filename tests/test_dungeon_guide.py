@@ -235,3 +235,14 @@ def test_the_infobox_end_boss_is_last_and_is_the_list_when_there_is_no_other():
     page = {"html": "<table><tr><th>Type</th><td>Dungeon</td></tr><tr><th>End boss</th><td>Herod</td></tr></table>"}
     assert end_bosses(page) == ["Herod"]
     assert wiki_bosses(page) == [("Herod", False)] and wiki_finals(page) == {"herod"}
+
+
+def test_wvt_dalej_says_the_next_boss_with_the_way_and_tactics(guide):
+    g, said = guide
+    assert g.on_tank(alert(P.TANK_ASK, "")) == "Nie jesteś w dungeonie, dla którego mam przewodnik."
+    g.on_state(state("Deadmines"))
+    g.on_tank(alert(P.TANK_BOSS_DOWN, "Rhahk'Zor"))
+    g.on_tank(alert(P.TANK_BOSS_DOWN, "Sneed's Shredder"))
+    assert g.on_tank(alert(P.TANK_ASK, "")) == ("Następny: Mr. Smite. Weź proch, żeby otworzyć drzwi do doków. "
+                                                "Przy 75% i 50% HP ogłusza całą grupę.")
+    assert said[-1].startswith("Następny: Mr. Smite.")
