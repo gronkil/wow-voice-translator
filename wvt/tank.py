@@ -243,7 +243,7 @@ class PiperSpeaker:
 class TankAssistant:
     """Collects the alerts that arrive within ``window`` seconds and speaks ONE sentence for them."""
 
-    def __init__(self, speaker, cooldowns: Optional[dict] = None, min_gap: float = 1.2, window: float = 0.5,
+    def __init__(self, speaker, cooldowns: Optional[dict] = None, min_gap: float = 1.2, window: float = 0.3,
                  clock: Callable[[], float] = time.monotonic, enabled: bool = True,
                  schedule: Optional[Callable[[float, Callable[[], None]], None]] = None):
         self.speaker = speaker
@@ -308,7 +308,7 @@ class TankAssistant:
         self._speaking_priority = prio
         self._speaking_until = now + self.min_gap + 0.06 * len(text)
         self.spoken += 1
-        log.info("tank: %s", text)
+        log.info("tank: %s  [%s]", text, ", ".join(f"{a.kind}:{a.name or '?'}/{a.class_id}" for a in alerts))
         return text
 
     def say_info(self, text: str) -> bool:

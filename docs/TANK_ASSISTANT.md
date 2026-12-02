@@ -126,6 +126,7 @@ Lua/Python, `/wvt tanktest`, callback Tank Commander, cel/śmierć bossa). Stan:
    i baza wiki), zdalnie tylko poprawki kodu.
 
 ## Dziennik
+- 2026-12-02 wieczór: nadal „Straciłeś aggro” przy zbieraniu mobów – przez pierwsze 3 s walki (PLAYER_REGEN_DISABLED) LOST/WARN czekają; HEALER od razu. Okno aplikacji 0,3 s. W logu `tank:` widać, kogo dotyczył alert (kind:imię/klasa).
 - 2026-12-02 wieczór: fałszywe „Straciłeś aggro” przy pullu (Tank Commander eskaluje od razu) – addon czeka, aż alert się utrzyma (LOST/WARN 1 s, HEALER 0,4 s) i pyta GetUnitAlert ponownie.
 - 2026-12-02 wieczór: asystentka głosem tylko odpowiada na pytania (komentarze tekstem), tryb `/wvt asystent tank`.
 - 2026-12-02: alerty Tank Commander → gosia, przewodnik po bossach, „co dalej?”, wszystko na CPU (ta sesja).

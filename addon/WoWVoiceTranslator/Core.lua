@@ -1311,7 +1311,11 @@ local tankStats = { seen = 0, queued = 0, dropped = 0 }
 -- the tank is only building threat. An alert is therefore passed on only when it is still there after a short wait
 -- (asked again with GetUnitAlert); one that ended in the meantime is forgotten.
 local TANK_CONFIRM_SECONDS = { [P.TANK_LOST] = 1.0, [P.TANK_WARN] = 1.0, [P.TANK_HEALER] = 0.4 }
+-- the first seconds of a fight: the tank is picking the mobs up, so "lost" / "about to lose" would only be noise;
+-- an alert that is still there when they are over is said then. A mob on the healer is said at once.
+local PULL_GRACE_SECONDS = 3.0
 local tankPending = {} -- key -> { kind, alert, at }
+local combatStartAt = -1000
 
 local function QueueTankAlert(kind, name, classFile)
 	if #tankQueue >= TANK_QUEUE_MAX then
@@ -1342,7 +1346,8 @@ end
 local function ConfirmTankAlerts(now)
 	local api = _G.TankCommanderAPI
 	for key, p in pairs(tankPending) do
-		if now - p.at >= (TANK_CONFIRM_SECONDS[p.kind] or 1.0) then
+		if now - p.at >= (TANK_CONFIRM_SECONDS[p.kind] or 1.0)
+			and (p.kind == P.TANK_HEALER or now - combatStartAt >= PULL_GRACE_SECONDS) then
 			tankPending[key] = nil
 			local ok, still, n, c
 			if api and type(api.GetUnitAlert) == "function" then
@@ -1942,13 +1947,16 @@ for _, ev in ipairs(QUEST_EVENTS) do
 	pcall(events.RegisterEvent, events, ev)
 end
 pcall(events.RegisterEvent, events, "START_LOOT_ROLL")
-for _, ev in ipairs({ "PLAYER_TARGET_CHANGED", "ENCOUNTER_END", "UNIT_HEALTH" }) do
+for _, ev in ipairs({ "PLAYER_TARGET_CHANGED", "ENCOUNTER_END", "UNIT_HEALTH", "PLAYER_REGEN_DISABLED" }) do
 	pcall(events.RegisterEvent, events, ev) -- the dungeon guide (an event this client lacks must not break the addon)
 end
 for ev in pairs(LOOT_EVENTS) do
 	pcall(events.RegisterEvent, events, ev)
 end
 events:SetScript("OnEvent", function(_, event, ...)
+	if event == "PLAYER_REGEN_DISABLED" then
+		combatStartAt = GetTime() -- the pull: Tank Commander's first "lost" alerts wait out PULL_GRACE_SECONDS
+	end
 	if event == "PLAYER_TARGET_CHANGED" then
 		if db.assistant then
 			OnTargetChanged(GetTime())

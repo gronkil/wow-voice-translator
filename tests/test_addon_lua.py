@@ -1025,3 +1025,19 @@ def test_tank_mode_sends_only_state_and_tank_alerts(voice):
     assert not kinds & {P.TYPE_CHAT, P.TYPE_QUEST, P.TYPE_POS, P.TYPE_PLAYER, P.TYPE_DONE, P.TYPE_LOOT}
     slash("asystent pelny")
     assert g.WoWVoiceTranslatorDB.tankOnly is False and g.WoWVoiceTranslatorDB.assistant is True
+
+
+def test_lost_aggro_waits_out_the_pull_but_a_healer_alert_does_not(voice):
+    rt, g, mock, _, _ = voice
+    rt.execute(TANK_API_MOCK)
+    rt.execute('function TankCommanderAPI.GetUnitAlert(key) return WVT_TC_NOW[key] end WVT_TC_NOW = {}')
+    fire(mock, "PLAYER_LOGIN")
+    cb = g.TankCommanderAPI.cbs["WoWVoiceTranslator"]
+    fire(mock, "PLAYER_REGEN_DISABLED")  # the pull
+    g.WVT_TC_NOW["Creature-0-1"], g.WVT_TC_NOW["Creature-0-2"] = "LOST", "HEALER"
+    cb("ALERT_CHANGED", "Creature-0-1", "LOST")
+    cb("ALERT_CHANGED", "Creature-0-2", "HEALER")
+    early = [p.tank.kind for p in _collect(g, mock, 2) if p.type == P.TYPE_TANK]
+    assert early == [P.TANK_HEALER]  # the healer at once, "lost" not during the first seconds
+    late = [p.tank.kind for p in _collect(g, mock, 2) if p.type == P.TYPE_TANK]
+    assert late == [P.TANK_LOST]  # still lost after the grace: said then
