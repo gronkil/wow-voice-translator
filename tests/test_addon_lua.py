@@ -994,3 +994,18 @@ def test_normal_mobs_and_targets_in_combat_are_not_sent(voice):
     t["class"], t.combat = "elite", True
     fire(mock, "PLAYER_TARGET_CHANGED")
     assert [p for p in _collect(g, mock, 2) if p.type == P.TYPE_TANK] == []
+
+
+def test_tank_mode_sends_only_state_and_tank_alerts(voice):
+    _, g, mock, add_player, slash = voice
+    slash("asystent tank")
+    assert g.WoWVoiceTranslatorDB.tankOnly is True
+    add_player("Player-1-BOB", "Bob", "Human", 2)
+    fire(mock, "CHAT_MSG_WHISPER", *say_args("inv pls", "Bob-Kazzak", "Player-1-BOB", 0))
+    slash("tanktest")
+    seen = _collect(g, mock, 8)
+    kinds = {p.type for p in seen}
+    assert P.TYPE_TANK in kinds
+    assert not kinds & {P.TYPE_CHAT, P.TYPE_QUEST, P.TYPE_POS, P.TYPE_PLAYER, P.TYPE_DONE, P.TYPE_LOOT}
+    slash("asystent pelny")
+    assert g.WoWVoiceTranslatorDB.tankOnly is False and g.WoWVoiceTranslatorDB.assistant is True

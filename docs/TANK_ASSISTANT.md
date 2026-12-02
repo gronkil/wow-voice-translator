@@ -49,6 +49,8 @@ Asystent tanka i lidera grupy po polsku, głosem, w WoW Forever, oparty na addon
     `TANK_BOSS_DOWN`;
   - pakiety tanka mają pierwszeństwo w drugiej siatce (`AssistantExtra`), działają przy `/wvt asystent on`;
   - `/wvt tanktest`: sztuczne alerty tą samą drogą (dwa LOST: łowca + szaman, po 4 s HEALER).
+  - `/wvt asystent tank`: tryb „tylko tank” (zapamiętany w SavedVariables): przez ekran idą tylko stan gry
+    i pakiety tanka, bez czatu, questów, pozycji, toreb i lootu (mniej migania siatki). `/wvt asystent pelny` wraca.
   Tank Commander **nie wysyła alertów z `/tc demo`** (celowo, „demo => brak” w jego `Api.lua`).
 - `wvt/signal_reader.py`: `TYPE_TANK` w `ASSISTANT_GRID_TYPES`.
 
@@ -124,4 +126,5 @@ Lua/Python, `/wvt tanktest`, callback Tank Commander, cel/śmierć bossa). Stan:
    i baza wiki), zdalnie tylko poprawki kodu.
 
 ## Dziennik
+- 2026-12-02 wieczór: asystentka głosem tylko odpowiada na pytania (komentarze tekstem), tryb `/wvt asystent tank`.
 - 2026-12-02: alerty Tank Commander → gosia, przewodnik po bossach, „co dalej?”, wszystko na CPU (ta sesja).

@@ -56,6 +56,7 @@ local defaults = {
 	panelShown = true,
 	voiceDebug = false,
 	assistant = true, -- pass chat lines and the player's state to the voice assistant (never spoken, free)
+	tankOnly = false, -- /wvt asystent tank: only the game state and Tank Commander alerts (far fewer signal flashes)
 }
 
 local KIND = {
@@ -669,7 +670,7 @@ end
 local function OnVoiceChat(event, text, playerName, _, channelName, _, _, _, _, channelBase, languageID, _, guid)
 	local channel = VOICE_EVENTS[event]
 	local speak = channel ~= nil and VoiceChannelEnabled(channel)
-	local forAssistant = db.assistant and ASSISTANT_EVENTS[event]
+	local forAssistant = db.assistant and not db.tankOnly and ASSISTANT_EVENTS[event]
 	if not speak and not forAssistant then
 		return
 	end
@@ -1547,6 +1548,9 @@ end
 
 AssistantExtra = function(now)
 	loginAt = loginAt or now
+	if db.tankOnly then
+		return TankBytes() -- tank mode: no quests, position, bags or loot on the screen
+	end
 	local bytes = TankBytes() or LootBytes() or PositionBytes(now) -- a tank alert is urgent; a loot roll has a timer; position: tiny
 	if bytes then
 		return bytes
@@ -1938,7 +1942,7 @@ events:SetScript("OnEvent", function(_, event, ...)
 		return
 	end
 	if event == "START_LOOT_ROLL" then
-		if db.assistant then
+		if db.assistant and not db.tankOnly then
 			local rollID = Plain((...), "number")
 			if rollID then
 				BuildLoot(rollID, 1)
@@ -1968,7 +1972,7 @@ events:SetScript("OnEvent", function(_, event, ...)
 		return
 	end
 	if LOOT_EVENTS[event] then
-		if db.assistant then
+		if db.assistant and not db.tankOnly then
 			local ok, err = pcall(OnLootChat, event, ...)
 			if not ok and not voiceErrorReported then
 				voiceErrorReported = true
@@ -2078,11 +2082,19 @@ SlashCmdList["WOWVOICETRANSLATOR"] = function(msg)
 	elseif cmd == "track" then
 		TrackQuest(rest)
 	elseif cmd == "asystent" or cmd == "assistant" then
-		db.assistant = ParseOnOff(rest, db.assistant)
-		if not db.assistant then
+		local mode = strlower(rest or "")
+		if mode == "tank" then
+			db.assistant, db.tankOnly = true, true
+		elseif mode == "pelny" or mode == "full" then
+			db.assistant, db.tankOnly = true, false
+		else
+			db.assistant = ParseOnOff(rest, db.assistant)
+		end
+		if not db.assistant or db.tankOnly then
 			logQueue, bagQueue, bagLootQueue = {}, {}, {}
 		end
-		Print("asystentka (czat i stan dla aplikacji): " .. OnOff(db.assistant))
+		Print("asystentka (czat i stan dla aplikacji): " .. OnOff(db.assistant)
+			.. (db.assistant and (db.tankOnly and ", tryb: tylko tank" or ", tryb: pelny") or ""))
 	elseif cmd == "voicedebug" then
 		db.voiceDebug = ParseOnOff(rest, db.voiceDebug)
 		Print("diagnostyka glosu: " .. OnOff(db.voiceDebug))
