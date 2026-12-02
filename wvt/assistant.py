@@ -665,6 +665,10 @@ class Assistant:
             embedder_getter=lambda: getattr(self.kb_getter(), "embedder", None),
             user_file=resolve_path(user_file) if user_file else None, remote=remote_embedder)
 
+    guide = None  # wvt.dungeon_guide.DungeonGuide (set by the app): "co dalej?" in a dungeon
+    local_say = None  # a local voice for her answers when she has no ElevenLabs voice
+    _last_map = -1  # the last map a position came from (logged when it changes: is there a position in instances?)
+
     def start(self) -> None:
         """Background work of the assistant (the reminder timer)."""
         self.reminders.start()
@@ -686,6 +690,9 @@ class Assistant:
             if not self.bags.on_packet(pkt):
                 self.chat.add_packet(pkt)
         elif pkt.type in (protocol.TYPE_QUEST, protocol.TYPE_POS, protocol.TYPE_PLAYER, protocol.TYPE_DONE):
+            if pkt.type == protocol.TYPE_POS and pkt.pos is not None and pkt.pos.map_id != self._last_map:
+                self._last_map = pkt.pos.map_id
+                log.info("position: map %d (%.3f, %.3f)", pkt.pos.map_id, pkt.pos.x, pkt.pos.y)
             self.quests.on_packet(pkt)
             if pkt.type == protocol.TYPE_QUEST and pkt.quest is not None:
                 self._quest_events(pkt.quest)
@@ -780,6 +787,7 @@ class Assistant:
             return  # the first state after start: nothing "changed"
         now = time.time()
         if st.zone != prev.zone or st.subzone != prev.subzone:
+            log.info("place: %s / %s", st.zone, st.subzone or "-")
             self.reminders.on_place(st.zone, st.subzone)
         if st.zone and prev.zone and st.zone != prev.zone and now - self._started > 15 \
                 and self.cfg.get("assistant.zone_tips", True) and now - self._zone_said.get(st.zone, 0) > 1800:
@@ -932,7 +940,11 @@ class Assistant:
         intent = parse_intent(text)
         self._sources = []
         try:
-            reply, line = self._dispatch(intent, text)
+            if self.guide is not None and self.guide.wants(text):
+                reply, line = self.guide.answer(text, self._llm_text), ""
+                self._sources.append(f"dungeon guide {self.guide.zone}")
+            else:
+                reply, line = self._dispatch(intent, text)
         except Exception:
             log.exception("assistant failed on intent %s", intent.kind)
             reply, line = "Coś mi się popsuło, spróbuj jeszcze raz.", ""
@@ -1363,6 +1375,9 @@ class Assistant:
         bits.append(f"w grupie {st.group_size} osób" if st.in_group else "gra solo")
         if st.restricted:
             bits.append("w walce")
+        dungeon = self.guide.status() if self.guide is not None else ""
+        if dungeon:
+            bits.append(dungeon)
         return ", ".join(bits)
 
     def _chat(self, polish: str) -> str:
@@ -2063,6 +2078,9 @@ class Assistant:
         voice = self.voice_getter()
         voice_id = str(self.cfg.get("assistant.voice_id", "") or "")
         if voice is None or not voice_id:
+            if self.local_say is not None:
+                self.local_say(text)
+                return
             if not self._warned_no_voice:
                 self._warned_no_voice = True
                 log.info("assistant has no voice yet (assistant.voice_id or ElevenLabs missing) - text only")

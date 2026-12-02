@@ -76,6 +76,14 @@ TYPE_POS = 8  # the player's map position (assistant)
 TYPE_PLAYER = 9  # class, race, faction, sex of the player (assistant: what quests fit)
 TYPE_DONE = 10  # completed quest ids, in parts (assistant: which quests are left to take)
 TYPE_LOOT = 11  # an item of a group loot roll + what the player wears in that slot (assistant: need or greed)
+TYPE_TANK = 12  # an alert of the Tank Commander addon (aggro lost / about to be lost / healer attacked)
+
+# TYPE_TANK kinds (same numbers in Protocol.lua)
+TANK_CLEAR, TANK_LOST, TANK_WARN, TANK_HEALER = 0, 1, 2, 3
+TANK_TARGET = 4  # out of combat the player targeted an elite / boss (name = the mob): time for its tactics
+TANK_BOSS_DOWN = 5  # a boss died (name = the boss): time to say which one is next
+MAX_TANK_NAME_BYTES = 48
+TANK_FIXED_BYTES = 10  # magic 2 + version/type 2 + seq 2 + kind 1 + class 1 + flags 1 + name length 1 (+ name, checksum 2)
 
 FLAG_SECRET = 0x01  # message text is a Midnight "secret value" – unreadable for addons
 FLAG_TRUNCATED = 0x02  # text had to be shortened to fit the grid
@@ -227,6 +235,7 @@ class Packet:
     player: Optional["PlayerInfo"] = None
     done: Optional["DoneChunk"] = None
     loot: Optional["LootItem"] = None
+    tank: Optional["TankAlert"] = None
 
     @property
     def is_secret(self) -> bool:
@@ -339,6 +348,16 @@ class PlayerPos:
     y: float = 0.0
     width: float = 0.0
     height: float = 0.0
+
+
+@dataclass
+class TankAlert:
+    """One alert of Tank Commander (TYPE_TANK): what happened and to whom (the player's group mate, if known)."""
+
+    kind: int = TANK_CLEAR  # TANK_*
+    class_id: int = 0  # WoW class id of the group mate (0 = unknown)
+    flags: int = 0
+    name: str = ""  # group mate the alert is about ("" = unknown or secret); the mob for TARGET / BOSS_DOWN
 
 
 @dataclass
@@ -577,6 +596,10 @@ def encode_packet(p: Packet) -> bytes:
     elif p.type == TYPE_PLAYER:
         pl = p.player or PlayerInfo()
         body += bytes(max(0, min(255, int(v))) for v in (pl.class_id, pl.race_id, pl.faction, pl.sex))
+    elif p.type == TYPE_TANK:
+        t = p.tank or TankAlert()
+        name = utf8_truncate(t.name.encode("utf-8"), MAX_TANK_NAME_BYTES)
+        body += bytes([max(0, min(255, int(t.kind))), max(0, min(255, int(t.class_id))), t.flags & 0xFF, len(name)]) + name
     elif p.type == TYPE_LOOT:
         it = p.loot or LootItem()
         body += _u32(it.roll_id).to_bytes(4, "big")
@@ -780,6 +803,11 @@ def decode_image(img: np.ndarray, ox: int = 0, oy: int = 0) -> Packet:
         data = read_bytes(POS_BYTES + 2)
     elif ptype == TYPE_PLAYER:
         data = read_bytes(PLAYER_BYTES + 2)
+    elif ptype == TYPE_TANK:
+        data = read_bytes(TANK_FIXED_BYTES)
+        if data[-1] > MAX_TANK_NAME_BYTES:
+            raise DecodeError("tank name length out of range")
+        data = read_bytes(TANK_FIXED_BYTES + data[-1] + 2)
     elif ptype == TYPE_LOOT:
         pos = LOOT_FIXED_BYTES  # name length is the last fixed byte
 
@@ -832,6 +860,10 @@ def decode_image(img: np.ndarray, ox: int = 0, oy: int = 0) -> Packet:
         return _parse_pos(body, seq)
     if ptype == TYPE_PLAYER:
         return Packet(type=TYPE_PLAYER, seq=seq, player=PlayerInfo(body[4], body[5], body[6], body[7]))
+    if ptype == TYPE_TANK:
+        n = body[7]
+        return Packet(type=TYPE_TANK, seq=seq,
+                      tank=TankAlert(body[4], body[5], body[6], bytes(body[8:8 + n]).decode("utf-8", errors="replace")))
     if ptype == TYPE_LOOT:
         return Packet(type=TYPE_LOOT, seq=seq, loot=_parse_loot(body))
     if ptype == TYPE_DONE:

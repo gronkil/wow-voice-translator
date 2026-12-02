@@ -696,6 +696,19 @@ def test_lua_player_done_and_loot_encoders_match_python(lua):
     assert P.decode_image(P.render_cells(P.packet_cells(P.Packet(type=11, seq=6, loot=item)))).loot == item
 
 
+def test_lua_tank_encoder_matches_python_and_survives_the_pixels(lua):
+    rt, _, _ = lua
+    lp = _lua_protocol(rt)
+    for kind, cls, name in ((1, 3, "Legolas"), (3, 5, "Źdźbło"), (0, 0, ""), (2, 8, "N" * 40)):
+        t = rt.table_from({"type": 12, "seq": 9, "kind": kind, "classID": cls, "flags": 0, "name": name})
+        alert = P.TankAlert(kind, cls, 0, name)
+        pkt = P.Packet(type=12, seq=9, tank=alert)
+        assert bytes(int(v) for v in lp.EncodePacket(t).values()) == P.encode_packet(pkt)
+        got = P.decode_image(P.render_cells(P.packet_cells(pkt))).tank
+        assert (got.kind, got.class_id) == (kind, cls)
+        assert got.name == P.utf8_truncate(name.encode("utf-8"), P.MAX_TANK_NAME_BYTES).decode("utf-8", "ignore")
+
+
 WORLD_MOCK = r"""
 local mock = WVT_MOCK
 mock.calls = mock.calls or {}
@@ -918,3 +931,66 @@ def test_npc_speech_reaches_the_app_after_everything_else(assistant):
     assert [p.chat_kind_name for p in chat] == ["WHISPER", "MONSTER_SAY"]
     npc = chat[1]
     assert (npc.sender, npc.text) == ("Ragnar Thunderbrew", "Ask Innkeeper Belm for a mug.") and npc.no_speak
+
+
+TANK_API_MOCK = r"""
+TankCommanderAPI = { cbs = {} }
+function TankCommanderAPI.RegisterCallback(owner, fn) TankCommanderAPI.cbs[owner] = fn end
+function TankCommanderAPI.GetUnitAlert(key) return "HEALER", "Rey", "PRIEST" end
+"""
+
+
+def test_tank_test_command_sends_tank_packets_through_the_grid(voice):
+    _, g, mock, _, slash = voice
+    slash("tanktest")
+    tanks = [p.tank for p in _collect(g, mock, 3) if p.type == P.TYPE_TANK]
+    assert [(t.kind, t.class_id) for t in tanks] == [(P.TANK_LOST, 3), (P.TANK_LOST, 7)]
+
+
+def test_tank_commander_alerts_reach_the_app_with_class_and_name(voice):
+    rt, g, mock, _, _ = voice
+    rt.execute(TANK_API_MOCK)
+    fire(mock, "PLAYER_LOGIN")  # the addon registers with Tank Commander once the addons are loaded
+    cb = g.TankCommanderAPI.cbs["WoWVoiceTranslator"]
+    assert cb is not None
+    cb("ALERT_CHANGED", "Creature-0-1", "HEALER")
+    cb("ALERT_CHANGED", "Creature-0-1", None)  # the end of an alert is not sent
+    tanks = [p.tank for p in _collect(g, mock, 3) if p.type == P.TYPE_TANK]
+    assert tanks == [P.TankAlert(P.TANK_HEALER, 5, 0, "Rey")]
+
+
+TARGET_MOCK = r"""
+WVT_TARGET = { exists = true, enemy = true, dead = false, class = "elite", name = "Rhahk'Zor", combat = false }
+function UnitExists(u) if u == "target" then return WVT_TARGET.exists end return true end
+function UnitCanAttack(a, u) return WVT_TARGET.enemy end
+function UnitIsDead(u) return WVT_TARGET.dead end
+function UnitClassification(u) return WVT_TARGET.class end
+local unitName = UnitName
+function UnitName(u) if u == "target" then return WVT_TARGET.name end return unitName(u) end
+function InCombatLockdown() return WVT_TARGET.combat end
+"""
+
+
+def test_targeting_an_elite_out_of_combat_and_its_death_reach_the_app(voice):
+    rt, g, mock, _, _ = voice
+    rt.execute(TARGET_MOCK)
+    t = g.WVT_TARGET
+    fire(mock, "PLAYER_TARGET_CHANGED")
+    fire(mock, "PLAYER_TARGET_CHANGED")  # the same boss again soon: sent once
+    t.dead = True
+    fire(mock, "UNIT_HEALTH", "target")
+    fire(mock, "ENCOUNTER_END", 1, "Sneed", 1, 5, 1)  # a boss fight won
+    fire(mock, "ENCOUNTER_END", 2, "Gilnid", 1, 5, 0)  # a wipe: nothing
+    tanks = [(p.tank.kind, p.tank.name) for p in _collect(g, mock, 3) if p.type == P.TYPE_TANK]
+    assert tanks == [(P.TANK_TARGET, "Rhahk'Zor"), (P.TANK_BOSS_DOWN, "Rhahk'Zor"), (P.TANK_BOSS_DOWN, "Sneed")]
+
+
+def test_normal_mobs_and_targets_in_combat_are_not_sent(voice):
+    rt, g, mock, _, _ = voice
+    rt.execute(TARGET_MOCK)
+    t = g.WVT_TARGET
+    t["class"] = "normal"
+    fire(mock, "PLAYER_TARGET_CHANGED")
+    t["class"], t.combat = "elite", True
+    fire(mock, "PLAYER_TARGET_CHANGED")
+    assert [p for p in _collect(g, mock, 2) if p.type == P.TYPE_TANK] == []

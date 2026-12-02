@@ -1292,6 +1292,127 @@ local function LootBytes()
 	return nil
 end
 
+---------------------------------------------------------------------------- assistant: Tank Commander alerts
+
+-- Tank Commander (a separate addon) tells us when a mob goes for the healer or the tank loses / is about to lose
+-- aggro. We only pass it on: TYPE_TANK packets, the app decides what to say. Nothing here reads or compares secret
+-- values (the API of Tank Commander never returns any) and nothing is done in the game.
+local TANK_KIND = { LOST = P.TANK_LOST, WARN = P.TANK_WARN, HEALER = P.TANK_HEALER }
+local TANK_CLASS_ID = {
+	WARRIOR = 1, PALADIN = 2, HUNTER = 3, ROGUE = 4, PRIEST = 5, DEATHKNIGHT = 6, SHAMAN = 7,
+	MAGE = 8, WARLOCK = 9, MONK = 10, DRUID = 11, DEMONHUNTER = 12, EVOKER = 13,
+}
+local TANK_QUEUE_MAX = 6
+local tankQueue, tankSeq, tankRegistered = {}, 0, false
+local tankStats = { seen = 0, queued = 0, dropped = 0 }
+
+local function OnTankAlert(event, key, alert)
+	if event ~= "ALERT_CHANGED" then
+		return
+	end
+	local kind = Plain(alert, "string") and TANK_KIND[alert]
+	if not kind then
+		return -- the alert ended or is not one we know: the app only needs the starts
+	end
+	tankStats.seen = tankStats.seen + 1
+	local name, classFile
+	local api = _G.TankCommanderAPI
+	if api and type(api.GetUnitAlert) == "function" then
+		local ok, _, n, c = pcall(api.GetUnitAlert, key)
+		if ok then
+			name, classFile = Plain(n, "string"), Plain(c, "string")
+		end
+	end
+	if #tankQueue >= TANK_QUEUE_MAX then
+		table.remove(tankQueue, 1) -- the oldest is the least useful: it is already history
+		tankStats.dropped = tankStats.dropped + 1
+	end
+	tankQueue[#tankQueue + 1] = {
+		type = P.TYPE_TANK, kind = kind, classID = classFile and TANK_CLASS_ID[classFile] or 0, flags = 0,
+		name = name or "",
+	}
+	tankStats.queued = tankStats.queued + 1
+end
+
+-- called once the other addons are loaded; true when Tank Commander is there and accepted our callback
+local function RegisterTankCallback()
+	if tankRegistered then
+		return true
+	end
+	local api = _G.TankCommanderAPI
+	if not (api and type(api.RegisterCallback) == "function") then
+		return false
+	end
+	tankRegistered = pcall(api.RegisterCallback, "WoWVoiceTranslator", OnTankAlert) and true or false
+	return tankRegistered
+end
+
+-- dungeon guide: out of combat, the player targets an elite (maybe a boss): the app says its tactics; a boss dies:
+-- the app says which boss is next. Only names are sent; which of them are bosses is the app's business (wiki data).
+local TARGET_REPEAT_SECONDS = 30
+local lastTargetSent, lastTargetAt, bossTarget = nil, -1000, nil
+
+local function QueueTank(kind, name)
+	if #tankQueue >= TANK_QUEUE_MAX then
+		table.remove(tankQueue, 1)
+		tankStats.dropped = tankStats.dropped + 1
+	end
+	tankQueue[#tankQueue + 1] = { type = P.TYPE_TANK, kind = kind, classID = 0, flags = 0, name = name or "" }
+	tankStats.queued = tankStats.queued + 1
+end
+
+local ELITE = { elite = true, worldboss = true, rareelite = true, rare = true }
+
+local function OnTargetChanged(now)
+	bossTarget = nil
+	if IsTrue(SafeCall(InCombatLockdown)) or not IsTrue(SafeCall(UnitExists, "target")) then
+		return
+	end
+	if not IsTrue(SafeCall(UnitCanAttack, "player", "target")) or IsTrue(SafeCall(UnitIsDead, "target")) then
+		return
+	end
+	if not ELITE[Plain(SafeCall(UnitClassification, "target"), "string") or ""] then
+		return
+	end
+	local name = Plain(SafeCall(UnitName, "target"), "string")
+	if not name or name == "" then
+		return
+	end
+	bossTarget = name
+	if name == lastTargetSent and now - lastTargetAt < TARGET_REPEAT_SECONDS then
+		return
+	end
+	lastTargetSent, lastTargetAt = name, now
+	QueueTank(P.TANK_TARGET, name)
+end
+
+-- the elite we targeted out of combat is now dead: a boss may be down (the app checks the name)
+local function CheckTargetDied()
+	if bossTarget and IsTrue(SafeCall(UnitIsDead, "target")) and Plain(SafeCall(UnitName, "target"), "string") == bossTarget then
+		QueueTank(P.TANK_BOSS_DOWN, bossTarget)
+		bossTarget = nil
+	end
+end
+
+local function OnEncounterEnd(encounterName, success)
+	if Plain(success, "number") == 1 then
+		local name = Plain(encounterName, "string")
+		if name and name ~= "" then
+			QueueTank(P.TANK_BOSS_DOWN, name)
+		end
+	end
+end
+
+local function TankBytes()
+	local t = table.remove(tankQueue, 1)
+	if t then
+		tankSeq = (tankSeq + 1) % 65536
+		t.seq = tankSeq
+		return P.EncodePacket(t)
+	end
+	return nil
+end
+
 ---------------------------------------------------------------------------- assistant: bags
 
 -- what is in your bags, for questions like "czy ten kij, który znalazłem, jest lepszy?" and "co mam w plecaku?":
@@ -1426,7 +1547,7 @@ end
 
 AssistantExtra = function(now)
 	loginAt = loginAt or now
-	local bytes = LootBytes() or PositionBytes(now) -- a loot roll has a timer: first; position: time-sensitive, tiny
+	local bytes = TankBytes() or LootBytes() or PositionBytes(now) -- a tank alert is urgent; a loot roll has a timer; position: tiny
 	if bytes then
 		return bytes
 	end
@@ -1792,10 +1913,30 @@ for _, ev in ipairs(QUEST_EVENTS) do
 	pcall(events.RegisterEvent, events, ev)
 end
 pcall(events.RegisterEvent, events, "START_LOOT_ROLL")
+for _, ev in ipairs({ "PLAYER_TARGET_CHANGED", "ENCOUNTER_END", "UNIT_HEALTH" }) do
+	pcall(events.RegisterEvent, events, ev) -- the dungeon guide (an event this client lacks must not break the addon)
+end
 for ev in pairs(LOOT_EVENTS) do
 	pcall(events.RegisterEvent, events, ev)
 end
 events:SetScript("OnEvent", function(_, event, ...)
+	if event == "PLAYER_TARGET_CHANGED" then
+		if db.assistant then
+			OnTargetChanged(GetTime())
+		end
+		return
+	elseif event == "UNIT_HEALTH" then
+		if bossTarget and (...) == "target" then
+			CheckTargetDied()
+		end
+		return
+	elseif event == "ENCOUNTER_END" then
+		if db.assistant then
+			local _, encounterName, _, _, success = ...
+			OnEncounterEnd(encounterName, success)
+		end
+		return
+	end
 	if event == "START_LOOT_ROLL" then
 		if db.assistant then
 			local rollID = Plain((...), "number")
@@ -1858,6 +1999,7 @@ events:SetScript("OnEvent", function(_, event, ...)
 	elseif event == "PLAYER_LOGIN" then
 		UpdateGeometry()
 		CreatePanel()
+		RegisterTankCallback()
 		Print("aktywny. Najedz myszka na linie czatu, aby zobaczyc tlumaczenie (/wvt - pomoc).")
 	else
 		UpdateGeometry()
@@ -1914,6 +2056,16 @@ SlashCmdList["WOWVOICETRANSLATOR"] = function(msg)
 		Print("panel glosow: " .. (db.panelShown and "widoczny" or "ukryty"))
 	elseif cmd == "inv" or cmd == "kick" or cmd == "lead" or cmd == "raid" or cmd == "leave" or cmd == "ready" then
 		GroupCommand(cmd, rest)
+	elseif cmd == "tanktest" then
+		-- the same road as a real Tank Commander alert: two lost mobs (hunter, shaman) at once, a healer alert later
+		OnTankAlert("ALERT_CHANGED", "wvt-test-1", "LOST")
+		OnTankAlert("ALERT_CHANGED", "wvt-test-2", "LOST")
+		tankQueue[#tankQueue].classID, tankQueue[#tankQueue - 1].classID = 7, 3
+		if C_Timer and C_Timer.After then
+			C_Timer.After(4, function() OnTankAlert("ALERT_CHANGED", "wvt-test-3", "HEALER") end)
+		end
+		Print(("test asystenta tanka: wyslane alerty (Tank Commander %s, asystent %s)"):format(
+			tankRegistered and "podlaczony" or "NIE podlaczony", OnOff(db.assistant)))
 	elseif cmd == "questy" or cmd == "quests" then
 		Print(("dziennik dla asystentki: %d questow, %d ze znacznikiem na mapie, ukonczonych %d, w torbach %d rzeczy (wysylane: %s)"):format(
 			questStats.quests, questStats.withMarker, doneStats.count, bagStats.items, OnOff(db.assistant)))

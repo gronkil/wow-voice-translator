@@ -30,6 +30,16 @@ DEFAULTS: dict[str, Any] = {
     ],
     # the voice assistant: her own push-to-talk key (channel "assistant"), Polish speech in, a spoken
     # answer and group/chat commands out (prepared in the chat box, Enter runs them) - wvt/assistant.py
+    "tank": {  # asystent tanka: czyta po polsku alerty addonu Tank Commander (lokalny glos Windows, bez internetu)
+        "enabled": True,
+        "engine": "piper",  # "piper" (neuronowy, lokalny, CPU) albo "sapi" (glos Windows)
+        "piper_model": "models/tts/pl_PL-gosia-medium.onnx",
+        "length_scale": 1.0,  # tempo Pipera: mniej = szybciej
+        "voice": "Microsoft Paulina Desktop",  # tylko dla engine = sapi
+        "rate": 2,  # -10..10, tylko sapi
+        "volume": 40,  # 0..100
+        "min_gap_s": 1.2,
+    },
     "assistant": {
         "enabled": True,
         "name": "Iskra",

@@ -35,6 +35,11 @@ P.TYPE_DONE = 10 -- completed quest ids, in parts (assistant)
 P.FACTION_NONE, P.FACTION_ALLIANCE, P.FACTION_HORDE = 0, 1, 2
 P.MAX_DONE_IDS = 154 -- (MAX_BYTES - 11 - 2) / 3
 P.TYPE_LOOT = 11 -- an item somebody can roll on (assistant: need or greed)
+P.TYPE_TANK = 12 -- an alert of the Tank Commander addon (aggro lost / about to be lost / healer attacked)
+P.TANK_CLEAR, P.TANK_LOST, P.TANK_WARN, P.TANK_HEALER = 0, 1, 2, 3
+P.TANK_TARGET = 4 -- out of combat the player targeted an elite / boss (name = the mob)
+P.TANK_BOSS_DOWN = 5 -- a boss died (name = the boss)
+P.MAX_TANK_NAME_BYTES = 48
 P.LFLAG_BOP, P.LFLAG_NEED, P.LFLAG_GREED, P.LFLAG_DE = 1, 2, 4, 8
 P.LFLAG_PICKED = 16 -- not a roll: an item the player just looted (rollID 0)
 P.LFLAG_BAG = 32 -- not a roll: a wearable item in the bags (its stats for questions; the app never comments)
@@ -250,6 +255,7 @@ end
 --                  objectives = { { done = bool, text = "3/8 Kobold Candle" }, ... } }
 -- position packets: { type = TYPE_POS, seq, mapID, x, y (0..1), width, height (yards) }
 -- player packets: { type = TYPE_PLAYER, seq, classID, raceID, faction (FACTION_*), sex }
+-- tank packets: { type = TYPE_TANK, seq, kind (TANK_*), classID, flags, name (group mate, may be "") }
 -- done packets: { type = TYPE_DONE, seq, sync, part, parts (0 = just turned in), ids = { questID, ... } }
 -- loot packets: { type = TYPE_LOOT, seq, rollID, flags (LFLAG_*), quality, itemLevel, minLevel, classID, subclassID,
 --                 equipLoc (index into EQUIP_LOCS), count, name, stats = { { code, value }, ... },
@@ -390,6 +396,13 @@ function P.EncodePacket(p)
 		pushByte(b, p.raceID)
 		pushByte(b, p.faction)
 		pushByte(b, p.sex)
+	elseif p.type == P.TYPE_TANK then
+		local name = P.Utf8Truncate(p.name or "", P.MAX_TANK_NAME_BYTES)
+		pushByte(b, p.kind or 0)
+		pushByte(b, p.classID or 0)
+		pushByte(b, p.flags or 0)
+		pushU8(b, #name)
+		pushBytes(b, name)
 	elseif p.type == P.TYPE_DONE then
 		local ids = p.ids or {}
 		local n = math.min(#ids, P.MAX_DONE_IDS)

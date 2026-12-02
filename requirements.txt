@@ -8,6 +8,7 @@ httpx                              # talks to the local llama.cpp server on 127.
 nvidia-ml-py                       # VRAM readings for logs/diagnostics
 tokenizers>=0.20                   # multilingual-e5-small tokenizer (knowledge base)
 pymongo>=4.8,<5                    # voice assignments in a local MongoDB (JSON fallback without it)
+piper-tts                          # tank assistant's Polish voice (CPU). Install with --no-deps: it would otherwise pull plain onnxruntime over onnxruntime-gpu
 # tests
 pytest
 lupa                               # runs the addon's Lua 5.1 code in tests

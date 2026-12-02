@@ -1,0 +1,100 @@
+from wvt import protocol as P
+from wvt.tank import TankAssistant, sentence
+
+
+class FakeSpeaker:
+    def __init__(self):
+        self.said, self.cancelled = [], 0
+
+    def say(self, text):
+        self.said.append(text)
+        return True
+
+    def cancel(self):
+        self.cancelled += 1
+        return True
+
+
+class Clock:
+    def __init__(self):
+        self.t = 100.0
+
+    def __call__(self):
+        return self.t
+
+
+def pkt(kind, name="", cls=0):
+    return P.Packet(type=P.TYPE_TANK, seq=1, tank=P.TankAlert(kind, cls, 0, name))
+
+
+def make(**kw):
+    sp, clock = FakeSpeaker(), Clock()
+    kw.setdefault("window", 0)  # no waiting in tests: every packet is spoken at once
+    return TankAssistant(sp, clock=clock, **kw), sp, clock
+
+
+def test_sentences_use_classes_never_nicknames():
+    assert sentence(P.TankAlert(P.TANK_HEALER, 5, 0, "Rey")) == "Healer pod atakiem!"
+    assert sentence(P.TankAlert(P.TANK_LOST, 3, 0, "Legolas")) == "Straciłeś aggro: łowca!"
+    assert sentence(P.TankAlert(P.TANK_LOST)) == "Straciłeś aggro!"
+    assert sentence(P.TankAlert(P.TANK_WARN, 7, 0, "Mono")) == "Szaman przebija aggro."
+    assert sentence(P.TankAlert(P.TANK_WARN)) == "Zaraz stracisz aggro."
+    assert sentence(P.TankAlert(P.TANK_CLEAR)) == ""
+
+
+def test_two_lost_mobs_give_one_sentence_with_both_classes():
+    two = [P.TankAlert(P.TANK_LOST, 3), P.TankAlert(P.TANK_LOST, 7)]
+    assert sentence(two) == "Straciłeś aggro: łowca i szaman!"
+    assert sentence(two + [P.TankAlert(P.TANK_LOST, 3)]) == "Straciłeś aggro: łowca i szaman!"  # a class once
+    many = [P.TankAlert(P.TANK_LOST, c) for c in (3, 7, 8, 9)]
+    assert sentence(many) == "Straciłeś aggro na kilku!"
+
+
+def test_the_worst_alert_of_a_group_wins():
+    group = [P.TankAlert(P.TANK_LOST, 3), P.TankAlert(P.TANK_HEALER, 5), P.TankAlert(P.TANK_WARN, 7)]
+    assert sentence(group) == "Healer pod atakiem!"
+    assert sentence([P.TankAlert(P.TANK_WARN, 7), P.TankAlert(P.TANK_LOST, 3)]) == "Straciłeś aggro: łowca!"
+
+
+def test_alerts_within_the_window_are_spoken_as_one_sentence():
+    waiting = []
+    sp, clock = FakeSpeaker(), Clock()
+    a = TankAssistant(sp, clock=clock, window=0.5, schedule=lambda d, fn: waiting.append(fn))
+    assert a.on_packet(pkt(P.TANK_LOST, cls=3)) is None and a.on_packet(pkt(P.TANK_LOST, cls=7)) is None
+    assert len(waiting) == 1 and sp.said == []  # one timer, nothing said yet
+    assert a.flush() == "Straciłeś aggro: łowca i szaman!"
+    assert sp.said == ["Straciłeś aggro: łowca i szaman!"]
+
+
+def test_same_alert_is_not_repeated_before_its_cooldown():
+    a, sp, clock = make()
+    assert a.on_packet(pkt(P.TANK_LOST, cls=3)) == "Straciłeś aggro: łowca!"
+    clock.t += 1.0
+    assert a.on_packet(pkt(P.TANK_LOST, cls=3)) is None  # cooldown 2.5 s
+    clock.t += 5.0
+    assert a.on_packet(pkt(P.TANK_LOST, cls=3)) == "Straciłeś aggro: łowca!"
+    assert len(sp.said) == 2 and a.skipped == 1
+
+
+def test_less_urgent_alert_waits_but_a_healer_alert_cuts_in():
+    a, sp, clock = make()
+    a.on_packet(pkt(P.TANK_LOST, cls=3))
+    clock.t += 0.3  # still speaking
+    assert a.on_packet(pkt(P.TANK_WARN, cls=7)) is None  # warn must not talk over a lost-aggro sentence
+    assert a.on_packet(pkt(P.TANK_HEALER, cls=5)) == "Healer pod atakiem!"
+    assert sp.cancelled == 1 and sp.said[-1] == "Healer pod atakiem!"
+
+
+def test_disabled_assistant_and_other_packets_say_nothing():
+    a, sp, _ = make(enabled=False)
+    assert a.on_packet(pkt(P.TANK_HEALER)) is None and sp.said == []
+    b, sp2, _ = make()
+    assert b.on_packet(P.Packet(type=P.TYPE_POS, seq=1)) is None and sp2.said == []
+
+
+def test_volume_is_a_curve_and_stays_in_range():
+    from wvt.tank import gain_for
+
+    assert gain_for(100) == 1.0 and gain_for(0) == 0.0
+    assert gain_for(50) == 0.25 and gain_for(40) < gain_for(60)
+    assert gain_for(500) == 1.0 and gain_for(-3) == 0.0

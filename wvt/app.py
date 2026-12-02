@@ -486,6 +486,8 @@ class TranslatorApp:
         self.tracker = WowWindowTracker(cfg.get("wow.process_names", []), [SIM_TITLE] if "--sim" in sys.argv else [])
         self.stt = None
         self.stt_server = None  # local speech-to-text service for other apps (wvt/stt_server.py)
+        self.tank = None  # speaks the alerts of the Tank Commander addon (wvt/tank.py)
+        self.guide = None  # dungeon guide: bosses in order, tactics (wvt/dungeon_guide.py)
         self.llm = None
         self.translator = None
         self.pipeline: Optional[PushToTalkPipeline] = None
@@ -536,6 +538,36 @@ class TranslatorApp:
         self._level_timer.start()
 
     # ------------------------------------------------------------------ startup
+    def _start_tank(self) -> None:
+        """The tank assistant: a local Windows voice that reads Tank Commander's alerts (no GPU, no internet)."""
+        if not self.cfg.get("tank.enabled", True):
+            return
+        try:
+            from .config import resolve_path
+            from .tank import PiperSpeaker, SapiSpeaker, TankAssistant
+
+            volume = int(self.cfg.get("tank.volume", 40))
+            speaker = None
+            if str(self.cfg.get("tank.engine", "piper")) == "piper":
+                piper = PiperSpeaker(str(resolve_path(self.cfg.get("tank.piper_model", "models/tts/pl_PL-gosia-medium.onnx"))),
+                                     volume, float(self.cfg.get("tank.length_scale", 1.0)))
+                if piper.start():
+                    speaker = piper
+                else:
+                    log.warning("tank voice: Piper unavailable, using the Windows voice")
+            if speaker is None:  # Windows voice (SAPI): also the fallback
+                speaker = SapiSpeaker(str(self.cfg.get("tank.voice", "Microsoft Paulina Desktop")),
+                                      int(self.cfg.get("tank.rate", 2)), volume)
+                if not speaker.start():
+                    return
+            self.tank = TankAssistant(speaker, min_gap=float(self.cfg.get("tank.min_gap_s", 1.2)))
+            if self.cfg.get("tank.dungeon_guide", True):
+                from .dungeon_guide import DungeonGuide
+
+                self.guide = DungeonGuide(self.tank.say_info)
+        except Exception:
+            log.exception("tank assistant failed to start")
+
     def start(self) -> None:
         self.tray.show()
         self._add_assistant_key()
@@ -547,6 +579,7 @@ class TranslatorApp:
         self.reader.enabled = bool(self.cfg.get("hover.enabled", True))
         self.reader.require_foreground = "--sim" not in sys.argv
         self.reader.start()
+        self._start_tank()
         port = int(self.cfg.get("stt.server_port", 0) or 0)
         if port:  # answers "not ready" until the model is loaded, so other apps can wait for it
             from .stt_server import SttServer
@@ -607,6 +640,9 @@ class TranslatorApp:
                                            reminders_path=(ROOT / reminders) if reminders else None,
                                            journal_path=(ROOT / journal) if journal else None,
                                            remote_embedder=remote_vectors)
+                self.assistant.guide = self.guide
+                if self.tank is not None:
+                    self.assistant.local_say = self.tank.say_info  # no ElevenLabs voice: she speaks with Piper
                 self.assistant.start()
                 self.pipeline.assistant = self.assistant
                 self.pipeline.lexicon = self.assistant.lexicon  # names of the moment: Whisper, fixes, translator
@@ -673,6 +709,21 @@ class TranslatorApp:
             self.voice_status = f"BŁĄD: {exc}"
 
     def _on_voice_packet(self, pkt: protocol.Packet) -> None:  # signal reader thread
+        if pkt.type == protocol.TYPE_TANK:
+            try:
+                if pkt.tank is not None and pkt.tank.kind in (protocol.TANK_TARGET, protocol.TANK_BOSS_DOWN):
+                    if self.guide is not None:
+                        self.guide.on_tank(pkt.tank)
+                elif self.tank is not None:
+                    self.tank.on_packet(pkt)
+            except Exception:
+                log.exception("tank assistant failed")
+            return
+        if pkt.type == protocol.TYPE_STATE and pkt.state is not None and self.guide is not None:
+            try:
+                self.guide.on_state(pkt.state)
+            except Exception:
+                log.exception("dungeon guide failed")
         try:  # chat log (the assistant's memory, the translator's context) and game state
             if self.assistant is not None:
                 self.assistant.on_packet(pkt)  # its log is self.chat_log
@@ -829,6 +880,8 @@ class TranslatorApp:
                 self.reader.stop()
             if self.stt_server is not None:
                 self.stt_server.stop()
+            if self.tank is not None:
+                self.tank.speaker.stop()
             if self.voice is not None:
                 self.voice.stop()
                 self.voice.mixer.close()

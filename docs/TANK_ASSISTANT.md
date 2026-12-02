@@ -1,0 +1,127 @@
+# Asystent tanka: stan prac i przekazanie
+
+Gałąź: `tank-assistant` (fork `gronkil/wow-voice-translator`, bazą jest `matheowis/wow-voice-translator`).
+Data stanu: 2026-12-02.
+
+## Prompt dla kolejnej sesji (wklej to Claude)
+
+> Pracujesz w repo `gronkil/wow-voice-translator`, gałąź `tank-assistant`. Przeczytaj najpierw
+> `docs/TANK_ASSISTANT.md` (ten plik) i zrób następny krok z sekcji „Następne kroki”, zaczynając od pierwszego
+> niezrobionego. Pracujesz zdalnie: nie masz WoW, GPU, mikrofonu ani głośników, więc wszystko, czego nie da się
+> sprawdzić testem, zostaw jako „do sprawdzenia w grze” i wypisz to na końcu. Testy: `python -m pytest -q tests`
+> (część testów Windows się pomija; testy Lua idą przez `lupa`). Nie wyłączaj ani nie osłabiaj testów. Commituj
+> na `tank-assistant` małymi krokami, z opisem, co sprawdziłeś testem, a czego nie. Nie pushuj do `main`
+> i nie otwieraj PR do `matheowis`. Pisz po polsku. Na koniec dopisz w tym pliku, co zrobiłeś i co zostało.
+
+## Cel
+
+Asystent tanka i lidera grupy po polsku, głosem, w WoW Forever, oparty na addonie **Tank Commander**
+(`gronkil/tank-commander`, prywatne, autor gronkil) i tej aplikacji:
+
+- w walce krótkie alerty: kto ma aggro, healer pod atakiem, ktoś przebija aggro;
+- przewodnik po dungeonie: ilu bossów, kto następny, co po drodze, taktyka przed pullem;
+- „co dalej?” pod klawiszem asystentki (F12);
+- później: zasady lootu w grupie, podpowiedzi skilli (tylko podświetlenie, nigdy automatyczne naciskanie).
+
+## Twarde zasady (nie łamać)
+
+- **Nic nie automatyzuje gry.** Aplikacja tylko słucha i mówi. Żadnego naciskania skilli, targetowania, rotacji,
+  akcji w walce. Polecenia w czacie (np. `/wvt inv`) wykonuje wyłącznie gracz Enterem. To też ochrona przed banem.
+- **Wartości „secret” (Midnight API)** nigdy nie są porównywane ani sumowane. Tank Commander API i tak ich nie
+  zwraca (nil = nie wiadomo); addon WVT przepuszcza wartości tylko przez `Plain()`.
+- **Bez nicków** w alertach, tylko klasy: „Straciłeś aggro: łowca i szaman!”.
+- **Nic na GPU** z aplikacji: gra potrzebuje całej karty (RTX 3080 10 GB). LLM: `-ngl 0 --device none`,
+  STT: `stt.device = "cpu"` (Parakeet), głos: Piper na CPU.
+- W instancjach gra **nie podaje pozycji ani podstref** (zmierzone w Stockade: 0 pakietów `pos` przez 3 minuty,
+  podstrefa = nazwa instancji). Przewodnik idzie więc po bossach, nie po mapie.
+
+## Co jest zrobione (wszystko z testami)
+
+### Most addon → aplikacja (`TYPE_TANK = 12`)
+- `wvt/protocol.py`, `addon/WoWVoiceTranslator/Protocol.lua`: pakiet `TankAlert(kind, class_id, flags, name)`,
+  nazwa do 48 bajtów. Rodzaje: `TANK_LOST=1`, `TANK_WARN=2`, `TANK_HEALER=3`, `TANK_TARGET=4` (poza walką
+  zaznaczony elitarny mob), `TANK_BOSS_DOWN=5` (boss pokonany).
+- `addon/WoWVoiceTranslator/Core.lua`:
+  - przy `PLAYER_LOGIN` rejestruje się w `TankCommanderAPI.RegisterCallback("WoWVoiceTranslator", fn)`;
+    `ALERT_CHANGED` (HEALER/LOST/WARN) staje się pakietem z klasą i imieniem z `TankCommanderAPI.GetUnitAlert`;
+  - `PLAYER_TARGET_CHANGED` poza walką dla elite/rare/worldboss wysyła `TANK_TARGET` (raz na 30 s na moba);
+  - `ENCOUNTER_END` (success = 1) albo śmierć zaznaczonego wcześniej elitarnego celu (`UNIT_HEALTH`) wysyła
+    `TANK_BOSS_DOWN`;
+  - pakiety tanka mają pierwszeństwo w drugiej siatce (`AssistantExtra`), działają przy `/wvt asystent on`;
+  - `/wvt tanktest`: sztuczne alerty tą samą drogą (dwa LOST: łowca + szaman, po 4 s HEALER).
+  Tank Commander **nie wysyła alertów z `/tc demo`** (celowo, „demo => brak” w jego `Api.lua`).
+- `wvt/signal_reader.py`: `TYPE_TANK` w `ASSISTANT_GRID_TYPES`.
+
+### Alerty głosem (`wvt/tank.py`)
+- `sentence(alerts)`: jedno zdanie na grupę alertów; wygrywa najpilniejszy (HEALER > LOST > WARN), klasy po razie,
+  przy >3 klasach „Straciłeś aggro na kilku!”.
+- `TankAssistant`: okno 0,5 s na zbieranie alertów, cooldowny (HEALER 3 s, LOST 2,5 s, WARN 4 s), pilniejszy alert
+  przerywa mniej pilny; `say_info()` dla spokojnych zdań (przewodnik, odpowiedzi asystentki), nigdy nie wchodzi
+  na alert.
+- `PiperSpeaker`: Piper (`models/tts/pl_PL-gosia-medium.onnx`, ~63 MB z `rhasspy/piper-voices`), CPU, ok. 0,07 s
+  na zdanie po rozgrzaniu, głośność 0..100 jako krzywa (`gain_for`), odtwarzanie `sounddevice`.
+  `SapiSpeaker` (głos Windows, PowerShell + System.Speech) jako zapas.
+- `piper-tts` instalować **z `--no-deps`**, inaczej nadpisuje `onnxruntime-gpu` zwykłym `onnxruntime`
+  (raz to zepsuło środowisko; naprawa: `pip install --force-reinstall --no-deps onnxruntime-gpu==1.31.1`).
+
+### Przewodnik po dungeonie (`wvt/dungeon_guide.py`)
+- Budowa raz na dungeon: `python -m wvt.dungeon_guide build "Deadmines" "Stormwind Stockade"` (albo `--all`).
+  Źródło: strony wiki z bazy wiedzy (`data/kb/raw/wiki`, budowa `python -m wvt.kb.build --no-translate`,
+  wymaga `python scripts/download.py --embed-model`). Lista bossów **z wiki, nie z modelu**: `wiki_bosses()` czyta
+  tabelę „Encounters” (pierwsza kolumna, „(Rare)” = opcjonalny) albo listę bossów („The instigators”);
+  `complete_guide()` dopisuje bossów pominiętych przez model. Model (własny llama-server, kontekst 8192, port
+  39288) pisze tylko „before” i „tactics” po polsku. Wynik: `data/kb/dungeon_guides/<slug>.json`.
+- W grze (`DungeonGuide`): wejście do instancji → „Jesteś w X. N bossów, w tym opcjonalne: … Pierwszy: …”;
+  `TANK_TARGET` bossa poza walką → jego taktyka (raz); `TANK_BOSS_DOWN` → „X pokonany. Następny: Y. <before>”.
+  W walce milczy. Nazwa strefy „The Deadmines” pasuje też do pliku „deadmines”.
+- Asystentka (`wvt/assistant.py`): pytania typu „co dalej?”, „gdzie boss”, „utknąłem”, „drzwi” w dungeonie idą do
+  `DungeonGuide.answer()` (przewodnik + kto pokonany + następny boss); status dungeonu jest w `_context()`.
+  Bez klucza ElevenLabs asystentka mówi głosem gosi (`local_say`).
+
+### Konfiguracja (`wvt/config.py`, sekcja `tank`)
+`enabled`, `engine` (`piper`/`sapi`), `piper_model`, `length_scale`, `voice` (SAPI), `rate`, `volume` (domyślnie
+40), `min_gap_s`, `dungeon_guide`. Lokalny `config.json` użytkownika (gitignored): `llm.gpu_layers = 0`,
+`llm.extra_args = ["-t","16","--device","none"]`, `llm.context = 2048`, `llm.parallel = 1`, `stt.device = "cpu"`,
+klawisz asystentki `f12`.
+
+### Testy
+`tests/test_tank.py`, `tests/test_dungeon_guide.py`, nowe testy w `tests/test_addon_lua.py` (parytet enkodera
+Lua/Python, `/wvt tanktest`, callback Tank Commander, cel/śmierć bossa). Stan: 416 passed, 1 skipped.
+
+## Sprawdzone w grze / na komputerze użytkownika
+- `/wvt tanktest` → gosia mówi „Straciłeś aggro: łowca i szaman!” i „Healer pod atakiem!” (potwierdzone uchem).
+- Wybór głosu: gosia (Piper) lepsza od Pauliny/Adama (SAPI) i darkmana; była za głośna → volume 40.
+- Pozycja w instancji: brak (Stockade). Podstrefy na zewnątrz działają.
+
+## Niesprawdzone w grze
+- Prawdziwe alerty Tank Commander w walce z grupą (tylko `/wvt tanktest`).
+- `TANK_TARGET` / `TANK_BOSS_DOWN` w prawdziwym dungeonie (czy Forever ma `ENCOUNTER_END`, czy klasyfikacja
+  bossów to `elite`).
+- Przewodnik na żywo (komunikat po wejściu, taktyka po zaznaczeniu, „co dalej?” pod F12).
+- Jakość i czas rozpoznawania mowy na CPU (Parakeet) w grze.
+
+## Znane słabe strony
+- Kolejność bossów w Stockade nie jest kolejnością trasy (wiki daje listę bez kolejności; Bazil Thredd to finał).
+- Model gubi szczegóły: w Deadmines wypadła informacja, że drzwi do doków otwiera **Defias Gunpowder**.
+- Część bossów nie ma taktyki, bo wiki o nich milczy.
+- Asystentka mówi teraz głosem gosi także spontaniczne komentarze (strefy, loot): może być za dużo gadania.
+- Przewodniki są tylko dla Deadmines i Stockade; `data/` jest w `.gitignore`, więc pliki nie są w repo.
+
+## Następne kroki (po kolei)
+1. **Kolejność i braki bossów bez zgadywania.** Dodać ręczne poprawki przewodników: plik w repo, np.
+   `wvt/data/dungeon_overrides.json` (kolejność, `optional`, dodatkowe „before”, np. Gunpowder w Deadmines,
+   Bazil Thredd jako ostatni w Stockade), nakładany w `DungeonGuide.load()` po pliku z `data/`. Z testami.
+2. **Kolejność z prozy wiki.** W `build_guide` posortować bossów wg pierwszego wystąpienia nazwy w sekcji
+   „Guide” (gdy jest), zanim trafią do modelu; test na fragmencie tekstu Deadmines.
+3. **Mniej gadania asystentki.** Opcja `assistant.local_voice_events` (domyślnie tylko odpowiedzi na pytania
+   i przewodnik, bez spontanicznych komentarzy, gdy mówi gosia). Z testem.
+4. **Patrole jako ostrzeżenie przy bossie.** Wyciągać z „Notes” zdania o patrolach („patrol”, „wander”) do
+   „before” następnego bossa; test na notatce Deadmines („After defeating each of the first three bosses…”).
+5. **Zasady lootu.** Aplikacja już dostaje `TYPE_LOOT` (rzuty). Reguła: need na item nie dla klasy/roli gracza
+   (np. hunter need na item healera) → krótki komunikat dla lidera, bez akcji w grze. Najpierw przeczytać
+   `wvt/assistant.py` (`_on_loot`) i `wvt/loot.py`.
+6. **Przewodniki dla wszystkich dungeonów** (`--all`) robi się na komputerze użytkownika (potrzebny model
+   i baza wiki), zdalnie tylko poprawki kodu.
+
+## Dziennik
+- 2026-12-02: alerty Tank Commander → gosia, przewodnik po bossach, „co dalej?”, wszystko na CPU (ta sesja).
