@@ -98,6 +98,7 @@ SFLAG_RAID = 0x02
 SFLAG_LEADER = 0x04  # the player leads the group
 SFLAG_RESTRICTED = 0x08  # an addon restriction is active (combat, boss, M+, PvP match): no kick/lead/raid/ready
 SFLAG_COMBAT = 0x10
+SFLAG_INSTANCE = 0x20  # inside a dungeon / raid instance (IsInInstance), not only a zone of that name
 MAX_NAME_BYTES = 48
 MAX_ZONE_BYTES = 64
 MAX_MEMBERS = 4

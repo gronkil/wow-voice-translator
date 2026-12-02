@@ -81,6 +81,7 @@ P.SFLAG_RAID = 2
 P.SFLAG_LEADER = 4
 P.SFLAG_RESTRICTED = 8 -- combat / boss / M+ / PvP match: no kick, lead, raid or ready check
 P.SFLAG_COMBAT = 16
+P.SFLAG_INSTANCE = 32 -- inside a dungeon / raid instance (IsInInstance), not just in a zone of that name
 P.MAX_NAME_BYTES = 48
 P.MAX_ZONE_BYTES = 64
 P.MAX_MEMBERS = 4

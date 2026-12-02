@@ -22,8 +22,8 @@ def guide(tmp_path):
     return DungeonGuide(said.append, guide_dir=tmp_path, overrides=tmp_path / "none.json"), said
 
 
-def state(zone, combat=False):
-    return P.GameState(zone=zone, flags=P.SFLAG_COMBAT if combat else 0)
+def state(zone, combat=False, instance=True):
+    return P.GameState(zone=zone, flags=(P.SFLAG_COMBAT if combat else 0) | (P.SFLAG_INSTANCE if instance else 0))
 
 
 def alert(kind, name):
@@ -66,8 +66,9 @@ def test_leaving_the_dungeon_forgets_the_run(guide):
     g, said = guide
     g.on_state(state("Deadmines"))
     g.on_tank(alert(P.TANK_BOSS_DOWN, "Rhahk'Zor"))
-    g.on_state(state("Westfall"))
+    g.on_state(state("Westfall", instance=False))
     assert g.status() == "" and not g.wants("co dalej?")
+    g.clock = lambda: 1e12  # back much later: a new run
     g.on_state(state("Deadmines"))
     assert g.killed == set()
 
@@ -184,3 +185,26 @@ def test_the_repo_overrides_file_is_valid_and_names_real_fields():
         assert set(fix) <= {"bosses", "order", "warnings"}, slug
         for fields in fix.get("bosses", {}).values():
             assert set(fields) <= {"before", "tactics", "optional"}, slug
+
+
+def test_no_warning_sentences_are_dropped():
+    from wvt.dungeon_guide import real_warnings
+
+    assert real_warnings(["Nie podano ostrzeżeń dotyczących lochu.", "Brak informacji o patrolach.",
+                          "Po bossach krążą patrole.", "", None]) == ["Po bossach krążą patrole."]
+
+
+def test_the_cave_before_the_portal_is_not_the_dungeon_and_a_quick_return_keeps_the_run(guide):
+    g, said = guide
+    t = [1000.0]
+    g.clock = lambda: t[0]
+    g.on_state(state("The Deadmines", instance=False))  # the entrance cave has the dungeon's name
+    assert said == []
+    g.on_state(state("The Deadmines"))
+    g.on_tank(alert(P.TANK_BOSS_DOWN, "Rhahk'Zor"))
+    for _ in range(3):  # the portal flickers / a death and the run back
+        t[0] += 20
+        g.on_state(state("Westfall", instance=False))
+        g.on_state(state("The Deadmines"))
+    assert len(said) == 2  # one intro, one "pokonany"
+    assert "Rhahk'Zor" in g.killed

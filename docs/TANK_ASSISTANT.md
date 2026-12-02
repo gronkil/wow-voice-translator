@@ -126,6 +126,7 @@ Lua/Python, `/wvt tanktest`, callback Tank Commander, cel/śmierć bossa). Stan:
    i baza wiki), zdalnie tylko poprawki kodu.
 
 ## Dziennik
+- 2026-12-02 noc: przewodnik powtarzał zapowiedź przed Wailing Caverns (jaskinia przed portalem też nazywa się „The Wailing Caverns”, strefa migała). Teraz flaga `SFLAG_INSTANCE` (IsInInstance) w pakiecie stanu – przewodnik działa tylko w instancji; powrót w ciągu 10 min zachowuje postęp i nie powtarza zapowiedzi. Puste ostrzeżenia modelu („nie podano…”) są odrzucane. BRD ma w wiki ~50 bossów z ikoną Boss (arena, Siedmiu, Dark Keeperzy) – nieliniowy, liczba jest prawdziwa, ale mało przydatna.
 - 2026-12-02 noc: „Straciłeś aggro” solo (log: `[1:?/0]` = LOST bez nikogo z grupy) – LOST/WARN tylko w grupie i gdy wiadomo, kto z grupy ma moba. Kod tanka w Core.lua w bloku `do … end` (tabela `TK`), bo główny chunk przekroczył 200 zmiennych lokalnych.
 - 2026-12-02 noc: reguły lootu (`wvt/loot_rules.py`): addon wysyła klasy grupy (`TANK_MEMBER`) i linie Need (`TANK_NEED`, wzorzec z `LOOT_ROLL_NEED`); gosia mówi liderowi, gdy klasa nie może używać przedmiotu albo przedmiot wyraźnie bardziej pasuje innej klasie. Działa też w trybie tank (rzuty na loot są tam przepuszczane).
 - 2026-12-02 noc: przewodniki: kolejność bossów z sekcji „Guide” wiki, finałowy boss na końcu, ostrzeżenia (`warnings`, pierwsze mówione po wejściu), ręczne poprawki `wvt/data/dungeon_overrides.json`, gdy model zawiedzie – sama lista bossów z wiki.

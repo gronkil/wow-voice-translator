@@ -30,6 +30,7 @@ log = logging.getLogger(__name__)
 GUIDE_SECTIONS = ("guide", "encounter", "boss", "strateg", "tactic", "notes", "walkthrough", "instigator")
 BOSS_SECTIONS = ("instigator", "boss")
 MAX_SOURCE_CHARS = 9000
+INTRO_REPEAT_SECONDS = 600  # the same dungeon's intro at most every 10 minutes
 
 BUILD_SYSTEM = """You turn a Warcraft Wiki article about a World of Warcraft dungeon into a short spoken guide for the
 group's TANK.  Answer with JSON only, no other text:
@@ -248,13 +249,22 @@ def complete_guide(bosses: list[dict], listed: list[tuple[str, bool]]) -> list[d
     return out
 
 
+NO_WARNING = re.compile(r"(nie podano|nie podaje|brak (ostrzeże|informacji|danych)|nie ma (ostrzeże|informacji)|"
+                        r"nie wspomina|nie zawiera|artykuł nie)", re.I)
+
+
+def real_warnings(warnings) -> list[str]:
+    """Drop the model's "no warnings given" sentences: a warning has to warn about something."""
+    return [w for w in (str(x).strip() for x in warnings or [] if x) if w and not NO_WARNING.search(w)][:3]
+
+
 def parse_warnings(raw: str) -> list[str]:
     m = re.search(r"\{.*\}", raw, re.S)
     try:
         data = json.loads(m.group(0)) if m else {}
     except ValueError:
         return []
-    return [str(w).strip() for w in (data.get("warnings") or []) if str(w).strip()][:3]
+    return real_warnings(data.get("warnings"))
 
 
 def parse_guide(raw: str) -> list[dict]:
@@ -321,6 +331,8 @@ class DungeonGuide:
         self.told: set[str] = set()
         self.in_combat = False
         self.warnings: list[str] = []
+        self._runs: dict[str, tuple] = {}  # zone -> (killed, told, when left): a run survives a short trip outside
+        self.clock = time.time
         self._cache: dict[str, Optional[tuple]] = {}
 
     # ---- data
@@ -334,7 +346,7 @@ class DungeonGuide:
                     continue
                 try:
                     data = json.loads(path.read_text(encoding="utf-8"))
-                    self._cache[zone] = apply_overrides(zone, data["bosses"], list(data.get("warnings") or []),
+                    self._cache[zone] = apply_overrides(zone, data["bosses"], real_warnings(data.get("warnings")),
                                                        path=self.overrides)
                 except (OSError, ValueError, KeyError):
                     log.warning("broken dungeon guide %s", path)
@@ -385,13 +397,22 @@ class DungeonGuide:
     # ---- events
     def on_state(self, st: protocol.GameState) -> Optional[str]:
         self.in_combat = bool(st.flags & protocol.SFLAG_COMBAT)
-        zone = st.zone or ""
+        # only inside the instance: the cave before Wailing Caverns is also called "The Wailing Caverns"
+        zone = (st.zone or "") if st.flags & protocol.SFLAG_INSTANCE else ""
         if zone == self.zone:
             return None
+        now = self.clock()
+        if self.zone:
+            self._runs[self.zone] = (self.killed, self.told, now)  # left: keep the run for a while
         self.zone = zone
         bosses = self.load(zone) if zone else None
-        self.bosses, self.killed, self.told = list(bosses or []), set(), set()
+        self.bosses = list(bosses or [])
         self.warnings = list(self._cache[zone][1]) if bosses and self._cache.get(zone) else []
+        run = self._runs.get(zone)
+        if run and now - run[2] < INTRO_REPEAT_SECONDS:
+            self.killed, self.told = run[0], run[1]
+            return None  # back through the portal (a death, a flickering entrance): the same run, no new intro
+        self.killed, self.told = set(), set()
         if not self.bosses:
             return None
         text = self.intro()

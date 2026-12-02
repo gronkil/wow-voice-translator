@@ -830,6 +830,9 @@ BuildStatePacket = function()
 	if IsTrue(SafeCall(InCombatLockdown)) then
 		flags = flags + P.SFLAG_COMBAT
 	end
+	if IsTrue((SafeCall(IsInInstance))) then
+		flags = flags + P.SFLAG_INSTANCE
+	end
 	local members = {}
 	if inGroup and not inRaid then
 		for i = 1, 4 do
