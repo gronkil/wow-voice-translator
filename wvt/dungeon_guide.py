@@ -307,7 +307,8 @@ def _tactics_count(path: Path) -> int:
         return 0
 
 
-def build_guide(zone: str, llm, out_dir: Optional[Path] = None, force: bool = False) -> Optional[Path]:
+def build_guide(zone: str, llm, out_dir: Optional[Path] = None, force: bool = False,
+                temperature: float = 0.0) -> Optional[Path]:
     page = find_page(zone)
     if page is None:
         log.warning("no wiki page for %s in the knowledge base", zone)
@@ -323,7 +324,7 @@ def build_guide(zone: str, llm, out_dir: Optional[Path] = None, force: bool = Fa
     for attempt in range(BUILD_ATTEMPTS):  # a broken JSON is retried, with a little randomness (0 gives the same)
         raw, _ = llm.chat([{"role": "system", "content": BUILD_SYSTEM},
                            {"role": "user", "content": prompt}], max_tokens=3500, timeout=900,
-                          temperature=0.0 if attempt == 0 else 0.3)
+                          temperature=temperature if attempt == 0 else max(temperature, 0.3))
         try:
             bosses, warnings, error = parse_guide(raw), parse_warnings(raw), None
             break
@@ -338,9 +339,10 @@ def build_guide(zone: str, llm, out_dir: Optional[Path] = None, force: bool = Fa
     out_dir = out_dir or _guide_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"{_slug(zone)}.json"
-    old = _tactics_count(path)
-    if old > sum(1 for b in bosses if b["tactics"]) and not force:
-        log.warning("%s: the new guide has fewer tactics than the one on disk (%d) - kept the old one", zone, old)
+    # a broken answer (only the wiki's list is left) never replaces a guide made from a good one; fewer tactics
+    # alone is no reason to keep the old file: more tactics than the article holds were made up
+    if error is not None and _tactics_count(path) and not force:
+        log.warning("%s: the model failed - kept the guide already on disk", zone)
         return path
     path.write_text(json.dumps({"zone": zone, "source": page.get("title", ""), "made": time.strftime("%Y-%m-%d"),
                                 "bosses": bosses, "warnings": warnings}, ensure_ascii=False, indent=2),
@@ -457,12 +459,21 @@ class DungeonGuide:
             self.killed, self.told = run[0], run[1]
             return None  # back through the portal (a death, a flickering entrance): the same run, no new intro
         self.killed, self.told = set(), set()
+        self.started_at = now
         if not self.bosses:
             return None
         text = self.intro()
         self.say(text)
         log.info("dungeon guide: %s", text)
         return text
+
+    def run_time(self) -> str:
+        """" Dungeon zrobiony w 24 minuty." (Polish minutes), '' when the start is unknown."""
+        if not getattr(self, "started_at", None):
+            return ""
+        mins = max(1, round((self.clock() - self.started_at) / 60))
+        word = "minutę" if mins == 1 else ("minuty" if 2 <= mins % 10 <= 4 and not 12 <= mins % 100 <= 14 else "minut")
+        return f" Dungeon zrobiony w {mins} {word}."
 
     def next_hint(self) -> str:
         """What /wvt dalej says: the next boss, what is on the way, its tactics (no model, at once)."""
@@ -507,7 +518,7 @@ class DungeonGuide:
                 if between:
                     text += f" Po drodze opcjonalnie: {', '.join(between[:2])}."
             else:
-                text += " To był ostatni boss."
+                text += " To był ostatni boss." + self.run_time()
         else:
             return None
         self.say(text)
@@ -563,7 +574,9 @@ def main(argv: list[str]) -> int:
     b = sub.add_parser("build")
     b.add_argument("zones", nargs="*")
     b.add_argument("--all", action="store_true")
-    b.add_argument("--force", action="store_true", help="nadpisz także lepszy przewodnik (więcej taktyk)")
+    b.add_argument("--force", action="store_true", help="nadpisz przewodnik nawet wtedy, gdy model zawiódł")
+    b.add_argument("--temperature", type=float, default=0.0,
+                   help="losowość modelu (0 = zawsze to samo); >0 i kilka uruchomień, gdy wynik jest słaby")
     s = sub.add_parser("show")
     s.add_argument("zone")
     args = ap.parse_args(argv)
@@ -587,7 +600,7 @@ def main(argv: list[str]) -> int:
         for zone in zones:
             t0 = time.perf_counter()
             try:
-                path = build_guide(zone, llm, force=args.force)
+                path = build_guide(zone, llm, force=args.force, temperature=args.temperature)
             except Exception as exc:  # one bad answer must not stop the rest
                 print(f"  {zone}: BŁĄD {exc}")
                 continue

@@ -60,7 +60,7 @@ def test_a_boss_down_names_the_next_one_and_what_is_on_the_way(guide):
     assert "pokonani: Rhahk'Zor" in g.status() and "następny boss: Sneed's Shredder" in g.status()
     g.on_tank(alert(P.TANK_BOSS_DOWN, "Sneed's Shredder"))
     g.on_tank(alert(P.TANK_BOSS_DOWN, "Mr. Smite"))
-    assert said[-1] == "Mr. Smite pokonany. To był ostatni boss."  # the optional boss is not waited for
+    assert said[-1].startswith("Mr. Smite pokonany. To był ostatni boss.")  # the optional boss is not waited for
 
 
 def test_leaving_the_dungeon_forgets_the_run(guide):
@@ -257,18 +257,35 @@ class _FakeLLM:
         return self.answers.pop(0), {}
 
 
-def test_a_broken_answer_is_retried_and_a_worse_guide_does_not_replace_a_better_one(tmp_path, monkeypatch):
+def test_a_broken_answer_is_retried_and_never_replaces_a_good_guide(tmp_path, monkeypatch):
     import wvt.dungeon_guide as dg
 
-    page = {"title": "X (Classic)", "html": "<h2><span id='G'>Guide</span></h2><p>Boss A first.</p>"}
+    page = {"title": "X (Classic)", "html": "<h2><span id='G'>Guide</span></h2><p>Boss A first.</p>"
+                                            "<h3><span id='E'>The instigators</span></h3><ul><li>A</li></ul>"}
     monkeypatch.setattr(dg, "find_page", lambda zone: page)
     good = '{"bosses": [{"name": "A", "optional": false, "before": "", "tactics": "Uważaj."}], "warnings": []}'
     llm = _FakeLLM(['{"bosses": [{"name" "A"}]}', good])
     path = dg.build_guide("X", llm, out_dir=tmp_path)
     assert llm.calls == [0.0, 0.3]
     assert json.loads(path.read_text(encoding="utf-8"))["bosses"][0]["tactics"] == "Uważaj."
-    worse = '{"bosses": [{"name": "A", "optional": false, "before": "", "tactics": ""}], "warnings": []}'
-    dg.build_guide("X", _FakeLLM([worse]), out_dir=tmp_path)
-    assert json.loads(path.read_text(encoding="utf-8"))["bosses"][0]["tactics"] == "Uważaj."  # kept
-    dg.build_guide("X", _FakeLLM([worse]), out_dir=tmp_path, force=True)
+    broken = '{"bosses": [{"name" "A"}]}'
+    dg.build_guide("X", _FakeLLM([broken] * 3), out_dir=tmp_path)  # the model fails: the good guide stays
+    assert json.loads(path.read_text(encoding="utf-8"))["bosses"][0]["tactics"] == "Uważaj."
+    honest = '{"bosses": [{"name": "A", "optional": false, "before": "", "tactics": ""}], "warnings": []}'
+    dg.build_guide("X", _FakeLLM([honest]), out_dir=tmp_path)  # fewer tactics, but a valid answer: replaces it
     assert json.loads(path.read_text(encoding="utf-8"))["bosses"][0]["tactics"] == ""
+
+
+def test_the_last_boss_tells_how_long_the_run_took(guide):
+    g, said = guide
+    t = [1000.0]
+    g.clock = lambda: t[0]
+    g.on_state(state("Deadmines"))
+    for name in ("Rhahk'Zor", "Sneed's Shredder"):
+        g.on_tank(alert(P.TANK_BOSS_DOWN, name))
+    t[0] += 24 * 60
+    g.on_tank(alert(P.TANK_BOSS_DOWN, "Mr. Smite"))
+    assert said[-1] == "Mr. Smite pokonany. To był ostatni boss. Dungeon zrobiony w 24 minuty."
+    assert g.run_time() == " Dungeon zrobiony w 24 minuty."
+    t[0] += 60
+    assert g.run_time() == " Dungeon zrobiony w 25 minut."
