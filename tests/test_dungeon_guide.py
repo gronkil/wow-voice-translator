@@ -289,3 +289,47 @@ def test_the_last_boss_tells_how_long_the_run_took(guide):
     assert g.run_time() == " Dungeon zrobiony w 24 minuty."
     t[0] += 60
     assert g.run_time() == " Dungeon zrobiony w 25 minut."
+
+
+def test_tactics_of_a_boss_the_article_only_lists_are_dropped():
+    from wvt.dungeon_guide import grounded
+
+    text = ("## Guide\nIn Tuten'kash's chamber clear the left mobs first.\n"
+            "## Encounters\n- Tuten'kash\n- Plaguemaw the Rotting")
+    bosses = [{"name": "Tuten'kash", "optional": False, "before": "", "tactics": "Najpierw lewa grupa."},
+              {"name": "Plaguemaw the Rotting", "optional": False, "before": "", "tactics": "Zmyślona taktyka."}]
+    out = grounded(bosses, text)
+    assert [b["tactics"] for b in out] == ["Najpierw lewa grupa.", ""]
+    assert bosses[1]["tactics"] == "Zmyślona taktyka."  # the input is not changed
+
+
+def test_notes_written_as_list_items_count_as_description():
+    from wvt.dungeon_guide import grounded
+
+    text = "## Notes\n- Dealing with fear effects from Dextren Ward can go a long way.\n## Bosses\n- Hamhock"
+    bosses = [{"name": "Dextren Ward", "optional": False, "before": "", "tactics": "Uważaj na strach."},
+              {"name": "Hamhock", "optional": False, "before": "", "tactics": "Zmyślone."}]
+    assert [b["tactics"] for b in grounded(bosses, text)] == ["Uważaj na strach.", ""]
+
+
+def test_nothing_to_say_sentences_are_not_tactics():
+    from wvt.dungeon_guide import parse_guide
+
+    raw = ('{"bosses": [{"name": "Skul", "optional": true, "before": "Brak informacji.", '
+           '"tactics": "Nie ma specyficznych taktyk dla tanka."}]}')
+    assert parse_guide(raw) == [{"name": "Skul", "optional": True, "before": "", "tactics": ""}]
+
+
+def test_clean_runs_an_existing_guide_through_the_checks(tmp_path, monkeypatch):
+    import wvt.dungeon_guide as dg
+
+    page = {"title": "X (Classic)", "html": "<h2><span id='G'>Guide</span></h2><p>Fight Tuten'kash first.</p>"
+                                            "<h3><span id='E'>Encounters</span></h3><ul><li>Skul</li></ul>"}
+    monkeypatch.setattr(dg, "find_page", lambda zone: page)
+    path = tmp_path / "x.json"
+    path.write_text(json.dumps({"zone": "X", "warnings": ["Nie podano ostrzeżeń."], "bosses": [
+        {"name": "Tuten'kash", "optional": False, "before": "", "tactics": "Najpierw on."},
+        {"name": "Skul", "optional": True, "before": "", "tactics": "Zmyślone."}]}), encoding="utf-8")
+    assert dg.clean_guide(path) == (2, 1)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert [b["tactics"] for b in data["bosses"]] == ["Najpierw on.", ""] and data["warnings"] == []

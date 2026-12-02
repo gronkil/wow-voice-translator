@@ -192,6 +192,27 @@ def _mentions(name: str) -> list[str]:
     return out
 
 
+def _name_only(line: str) -> bool:
+    """A list item that is only a name ("- Plaguemaw the Rotting", "- Spiral of Thorns"), not a sentence."""
+    t = line.strip()
+    return t.startswith("- ") and len(t[2:].split()) <= 5 and not t.endswith((".", "!", "?"))
+
+
+def grounded(bosses: list[dict], text: str) -> list[dict]:
+    """Tactics only for bosses the article DESCRIBES: a boss that appears only in lists ("- Plaguemaw the Rotting")
+    has no text to take tactics from, so whatever the model wrote for it was made up and is dropped.  Notes written
+    as list items ("- Dealing with fear effects from Dextren Ward ...") are sentences and count as description."""
+    prose = "\n".join(line for line in text.splitlines() if not _name_only(line)).lower()
+    out = []
+    for b in bosses:
+        b = dict(b)
+        if b["tactics"] and not any(m in prose for m in _mentions(b["name"])):
+            log.info("dropped made-up tactics of %s: %s", b["name"], b["tactics"])
+            b["tactics"] = ""
+        out.append(b)
+    return out
+
+
 def order_bosses(bosses: list[dict], prose: str, finals: set[str] = frozenset()) -> list[dict]:
     """Bosses in the order the walkthrough first names them; one it never names keeps its place after the boss
     before it; a boss the article calls the final encounter goes last.  Without a walkthrough nothing moves
@@ -263,13 +284,34 @@ def complete_guide(bosses: list[dict], listed: list[tuple[str, bool]]) -> list[d
     return out
 
 
-NO_WARNING = re.compile(r"(nie podano|nie podaje|brak (ostrzeże|informacji|danych)|nie ma (ostrzeże|informacji)|"
-                        r"nie wspomina|nie zawiera|artykuł nie)", re.I)
+NO_WARNING = re.compile(r"(nie podano|nie podaje|brak (ostrzeże|informacji|danych|taktyk|specyficzn)|"
+                        r"nie ma (ostrzeże|informacji|specyficzn|szczegó|taktyk)|nie wspomina|nie zawiera|artykuł nie|"
+                        r"tekst nie)", re.I)
 
 
 def real_warnings(warnings) -> list[str]:
     """Drop the model's "no warnings given" sentences: a warning has to warn about something."""
     return [w for w in (str(x).strip() for x in warnings or [] if x) if w and not NO_WARNING.search(w)][:3]
+
+
+def _say_something(text) -> str:
+    """'' for the model's "there is nothing about it" sentences: silence says that better."""
+    t = str(text or "").strip()
+    return "" if NO_WARNING.search(t) else t
+
+
+def clean_guide(path: Path) -> tuple[int, int]:
+    """Run an existing guide through today's checks (made-up tactics, empty sentences): (tactics before, after)."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    page = find_page(data.get("zone", ""))
+    before = sum(1 for b in data["bosses"] if b.get("tactics"))
+    bosses = [dict(b, before=_say_something(b.get("before")), tactics=_say_something(b.get("tactics")))
+              for b in data["bosses"]]
+    if page is not None:
+        bosses = grounded(bosses, source_text(page))
+    data["bosses"], data["warnings"] = bosses, real_warnings(data.get("warnings"))
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return before, sum(1 for b in bosses if b["tactics"])
 
 
 def parse_warnings(raw: str) -> list[str]:
@@ -293,8 +335,7 @@ def parse_guide(raw: str) -> list[dict]:
         if not name or any(x["name"].lower() == name.lower() for x in out):
             continue
         out.append({"name": name, "optional": bool(b.get("optional", False)),
-                    "before": str(b.get("before", "") or "").strip(),
-                    "tactics": str(b.get("tactics", "") or "").strip()})
+                    "before": _say_something(b.get("before")), "tactics": _say_something(b.get("tactics"))})
     if not out:
         raise ValueError("no bosses in the answer")
     return out
@@ -335,7 +376,7 @@ def build_guide(zone: str, llm, out_dir: Optional[Path] = None, force: bool = Fa
         if not listed:
             raise error
         log.warning("%s: only the wiki's list of bosses", zone)
-    bosses = order_bosses(complete_guide(bosses, listed), walkthrough_text(page), wiki_finals(page))
+    bosses = order_bosses(grounded(complete_guide(bosses, listed), text), walkthrough_text(page), wiki_finals(page))
     out_dir = out_dir or _guide_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"{_slug(zone)}.json"
@@ -579,7 +620,13 @@ def main(argv: list[str]) -> int:
                    help="losowość modelu (0 = zawsze to samo); >0 i kilka uruchomień, gdy wynik jest słaby")
     s = sub.add_parser("show")
     s.add_argument("zone")
+    sub.add_parser("clean", help="przepuść gotowe przewodniki przez kontrole (zmyślone taktyki, puste zdania)")
     args = ap.parse_args(argv)
+    if args.cmd == "clean":
+        for path in sorted(_guide_dir().glob("*.json")):
+            was, now = clean_guide(path)
+            print(f"  {path.stem}: taktyk {was} -> {now}")
+        return 0
     if args.cmd == "show":
         path = _guide_dir() / f"{_slug(args.zone)}.json"
         print(path.read_text(encoding="utf-8") if path.exists() else f"brak przewodnika: {path}")
