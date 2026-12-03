@@ -1490,7 +1490,26 @@ end
 -- Tank Commander's healer alarm needs to know who heals; in WoW Forever roles are usually empty, so without
 -- /tc healer it never fires. In a dungeon with a group: ask its API every few seconds, remind once per visit.
 local HEALER_CHECK_SECONDS = 10
-local healerCheckAt, healerReminded = -1000, false
+local HEALING_CLASSES = { PRIEST = true, DRUID = true, SHAMAN = true, PALADIN = true }
+local healerCheckAt, healerReminded, healerCandidate = -1000, false, nil
+
+-- the one party member whose class can heal (a suggestion only: the player confirms with /wvt healer)
+local function HealerCandidate()
+	local found
+	for i = 1, 4 do
+		local unit = "party" .. i
+		local name = Plain(SafeCall(UnitName, unit), "string")
+		local _, classFile = SafeCall(UnitClass, unit)
+		classFile = Plain(classFile, "string")
+		if name and name ~= "" and classFile and HEALING_CLASSES[classFile] then
+			if found then
+				return nil -- two or more could heal: no guess
+			end
+			found = { name = name, class = classFile }
+		end
+	end
+	return found
+end
 
 local function CheckHealer(now)
 	if now - healerCheckAt < HEALER_CHECK_SECONDS then
@@ -1508,7 +1527,8 @@ local function CheckHealer(now)
 	local ok, n = pcall(api.HealerCount)
 	if ok and Plain(n, "number") == 0 then
 		healerReminded = true
-		QueueTank(P.TANK_NO_HEALER, "")
+		healerCandidate = HealerCandidate()
+		QueueTank(P.TANK_NO_HEALER, healerCandidate and healerCandidate.name or "", healerCandidate and healerCandidate.class)
 	end
 end
 
@@ -1539,6 +1559,29 @@ function TK.HasBossTarget()
 end
 function TK.Registered()
 	return tankRegistered
+end
+-- /wvt healer [name]: mark the healer in Tank Commander (its own /tc healer), the suggested one when no name is given
+function TK.MarkHealer(name)
+	if name == "" then
+		local c = healerCandidate or HealerCandidate()
+		name = c and c.name
+	end
+	if not name then
+		return "podaj imie: /wvt healer <imie> (w grupie nie ma jednej postaci, ktora moze leczyc)"
+	end
+	local slash = type(SlashCmdList) == "table" and SlashCmdList["TANKCOMMANDER"]
+	if type(slash) ~= "function" then
+		return "brak Tank Commandera"
+	end
+	local api = _G.TankCommanderAPI
+	if api and type(api.HealerCount) == "function" then
+		local ok, n = pcall(api.HealerCount)
+		if ok and (Plain(n, "number") or 0) > 0 then
+			return "Tank Commander juz zna healera (/tc healer pokazuje kogo)" -- /tc healer toggles: never unmark by accident
+		end
+	end
+	slash("healer " .. name)
+	return "oznaczam healera w Tank Commanderze: " .. name
 end
 -- /wvt tank: one line to check in the game that everything is connected
 function TK.Status()
@@ -2213,6 +2256,8 @@ SlashCmdList["WOWVOICETRANSLATOR"] = function(msg)
 		Print("panel glosow: " .. (db.panelShown and "widoczny" or "ukryty"))
 	elseif cmd == "inv" or cmd == "kick" or cmd == "lead" or cmd == "raid" or cmd == "leave" or cmd == "ready" then
 		GroupCommand(cmd, rest)
+	elseif cmd == "healer" then
+		Print(TK.MarkHealer(rest or ""))
 	elseif cmd == "tank" then
 		Print(TK.Status())
 		Print("asystent: " .. OnOff(db.assistant) .. (db.tankOnly and ", tryb: tylko tank" or ", tryb: pelny"))
@@ -2287,6 +2332,6 @@ SlashCmdList["WOWVOICETRANSLATOR"] = function(msg)
 		Print("/wvt on | off | test | dwell <s> | say [on|off] | party [on|off] | lang en|pl | panel | voice | voicedebug")
 		Print("/wvt inv Imie1 Imie2 | kick Imie | lead Imie | raid | leave | ready | asystent [on|off|tank|pelny] | questy")
 		Print("/wvt way <mapa> <x> <y> [opis] | way clear | track <numer questa>")
-		Print("asystent tanka: /wvt tank (stan) | dalej (nastepny boss) | glos 0-100|on|off | asystent tank|pelny | tanktest")
+		Print("asystent tanka: /wvt tank (stan) | healer [imie] | dalej (nastepny boss) | glos 0-100|on|off | asystent tank|pelny | tanktest")
 	end
 end

@@ -1143,3 +1143,29 @@ def test_wvt_tank_prints_whether_tank_commander_is_connected(voice):
     slash("tank")
     line = str(list(mock.prints.values())[-2])
     assert "Tank Commander: podlaczony, API 4 | healerow: 0" in line and "alerty: widziane 0" in line
+
+
+def test_the_reminder_names_the_one_member_who_can_heal_and_wvt_healer_marks_them(voice):
+    rt, g, mock, _, slash = voice
+    rt.execute(HEALER_MOCK)
+    rt.execute(ROSTER_MOCK)  # party1 Legolas (hunter), party2 Rey (priest)
+    rt.execute("WVT_TC_SLASH = {} SlashCmdList['TANKCOMMANDER'] = function(msg) WVT_TC_SLASH[#WVT_TC_SLASH + 1] = msg end")
+    tanks = [p.tank for p in _collect(g, mock, 12) if p.type == P.TYPE_TANK]
+    assert [(t.kind, t.name, t.class_id) for t in tanks] == [(P.TANK_NO_HEALER, "Rey", 5)]
+    slash("healer")
+    assert list(g.WVT_TC_SLASH.values()) == ["healer Rey"]
+    g.WVT_HC.count = 1  # now Tank Commander knows a healer: /wvt healer must not toggle it off
+    slash("healer")
+    assert list(g.WVT_TC_SLASH.values()) == ["healer Rey"]
+    assert "juz zna healera" in str(list(mock.prints.values())[-1])
+
+
+def test_no_name_is_guessed_when_two_members_could_heal(voice):
+    rt, g, mock, _, slash = voice
+    rt.execute(HEALER_MOCK)
+    rt.execute(ROSTER_MOCK)
+    rt.execute('WVT_PARTY.party1 = { "Thrall", "Shaman", "SHAMAN" }')
+    tanks = [p.tank for p in _collect(g, mock, 12) if p.type == P.TYPE_TANK]
+    assert [(t.kind, t.name) for t in tanks] == [(P.TANK_NO_HEALER, "")]
+    slash("healer")
+    assert "podaj imie" in str(list(mock.prints.values())[-1])

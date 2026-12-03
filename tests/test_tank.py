@@ -141,3 +141,11 @@ def test_wvt_glos_sets_the_volume_and_mutes_the_assistant():
     assert a.on_packet(pkt(P.TANK_HEALER)) == "Healer pod atakiem!"
     assert a.setting("głośniej") is None and a.setting("150") is None
     assert sp.said[:3] == ["Głośność 15.", "Asystent tanka wyciszony.", "Asystent tanka włączony."]
+
+
+def test_the_healer_reminder_names_the_suggested_member():
+    from wvt.tank import NO_HEALER_TEXT, no_healer_text
+
+    assert no_healer_text(P.TankAlert(P.TANK_NO_HEALER, 5, 0, "Rey")) == \
+        "Tank Commander nie wie, kto leczy. W grupie jest kapłan Rey. Jeśli leczy, wpisz slash wvt healer."
+    assert no_healer_text(P.TankAlert(P.TANK_NO_HEALER)) == NO_HEALER_TEXT

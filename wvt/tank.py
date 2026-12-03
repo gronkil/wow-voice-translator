@@ -246,6 +246,15 @@ class PiperSpeaker:
 NO_HEALER_TEXT = "Tank Commander nie wie, kto leczy. Wpisz slash tc healer i imię healera."
 
 
+def no_healer_text(alert: protocol.TankAlert) -> str:
+    """The reminder; with the one party member whose class can heal, a ready suggestion (/wvt healer marks them)."""
+    if alert.name:
+        role = CLASS_NAMES.get(alert.class_id, "")
+        who = f"{role} {alert.name}" if role else alert.name
+        return f"Tank Commander nie wie, kto leczy. W grupie jest {who}. Jeśli leczy, wpisz slash wvt healer."
+    return NO_HEALER_TEXT
+
+
 class TankAssistant:
     """Collects the alerts that arrive within ``window`` seconds and speaks ONE sentence for them."""
 
