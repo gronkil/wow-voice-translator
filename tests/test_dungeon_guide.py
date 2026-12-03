@@ -19,7 +19,7 @@ BOSSES = [
 def guide(tmp_path):
     (tmp_path / "deadmines.json").write_text(json.dumps({"zone": "Deadmines", "bosses": BOSSES}), encoding="utf-8")
     said = []
-    return DungeonGuide(said.append, guide_dir=tmp_path, overrides=tmp_path / "none.json"), said
+    return DungeonGuide(said.append, guide_dir=tmp_path, overrides=tmp_path / "none.json", runs_path=tmp_path / "runs.json"), said
 
 
 def state(zone, combat=False, instance=True):
@@ -171,7 +171,7 @@ def test_the_first_warning_is_said_on_entering(tmp_path):
     (tmp_path / "deadmines.json").write_text(json.dumps({"zone": "Deadmines", "bosses": BOSSES[:1],
                                                          "warnings": ["Uważaj na patrole."]}), encoding="utf-8")
     said = []
-    g = DungeonGuide(said.append, guide_dir=tmp_path, overrides=tmp_path / "none.json")
+    g = DungeonGuide(said.append, guide_dir=tmp_path, overrides=tmp_path / "none.json", runs_path=tmp_path / "runs.json")
     g.on_state(state("Deadmines"))
     assert said[0].endswith("Pierwszy: Rhahk'Zor. Uwaga: Uważaj na patrole.")
 
@@ -214,7 +214,7 @@ def test_the_cave_before_the_portal_is_not_the_dungeon_and_a_quick_return_keeps_
 def _guide_with(tmp_path, bosses):
     (tmp_path / "x.json").write_text(json.dumps({"zone": "X", "bosses": bosses}), encoding="utf-8")
     said = []
-    return DungeonGuide(said.append, guide_dir=tmp_path, overrides=tmp_path / "none.json"), said
+    return DungeonGuide(said.append, guide_dir=tmp_path, overrides=tmp_path / "none.json", runs_path=tmp_path / "runs.json"), said
 
 
 def _boss(name, optional=False):
@@ -356,3 +356,44 @@ def test_the_stockade_follows_the_order_of_real_runs():
     assert [b["name"] for b in bosses] == ["Targorr the Dread", "Dextren Ward", "Kam Deepfury", "Hamhock",
                                            "Bruegal Ironknuckle", "Bazil Thredd"]
     assert bosses[-1]["before"] == "" and bosses[4]["optional"] is True
+
+
+def test_learned_order_follows_the_real_kill_order_and_keeps_unseen_bosses_in_place():
+    from wvt.dungeon_guide import learned_order
+
+    b = [_boss(n) for n in ("Dextren", "Hamhock", "Kam", "Targorr", "Bruegal", "Bazil")]
+    runs = [["Targorr", "Dextren", "Kam", "Hamhock", "Bazil"], ["Targorr", "Dextren", "Kam", "Hamhock", "Bazil"]]
+    assert [x["name"] for x in learned_order(b, runs)] == ["Targorr", "Dextren", "Kam", "Hamhock", "Bruegal", "Bazil"]
+    assert learned_order(b, []) == b
+
+
+def test_a_finished_run_teaches_the_order_of_the_next_visit(tmp_path):
+    bosses = [_boss(n) for n in ("B", "A", "C")]
+    (tmp_path / "x.json").write_text(json.dumps({"zone": "X", "bosses": bosses}), encoding="utf-8")
+    said, t = [], [0.0]
+    g = DungeonGuide(said.append, guide_dir=tmp_path, overrides=tmp_path / "none.json", runs_path=tmp_path / "runs.json")
+    g.clock = lambda: t[0]
+    g.on_state(state("X"))
+    assert "Pierwszy: B." in said[-1]
+    for name in ("A", "B", "C"):  # the group does A first
+        g.on_tank(alert(P.TANK_BOSS_DOWN, name))
+    assert json.loads((tmp_path / "runs.json").read_text(encoding="utf-8")) == {"x": [["A", "B", "C"]]}
+    g.on_state(state("Elsewhere", instance=False))
+    t[0] += 3600
+    g.on_state(state("X"))  # a new run: the guide now starts with A
+    assert "Pierwszy: A." in said[-1]
+    assert [b["name"] for b in g.bosses] == ["A", "B", "C"]
+
+
+def test_an_unfinished_run_is_saved_when_the_next_run_of_that_dungeon_starts(tmp_path):
+    (tmp_path / "x.json").write_text(json.dumps({"zone": "X", "bosses": [_boss(n) for n in "ABCD"]}), encoding="utf-8")
+    t = [0.0]
+    g = DungeonGuide(lambda s: None, guide_dir=tmp_path, overrides=tmp_path / "none.json", runs_path=tmp_path / "runs.json")
+    g.clock = lambda: t[0]
+    g.on_state(state("X"))
+    g.on_tank(alert(P.TANK_BOSS_DOWN, "B")); g.on_tank(alert(P.TANK_BOSS_DOWN, "A"))
+    g.on_state(state("Elsewhere", instance=False))
+    t[0] += 3600
+    g.on_state(state("X"))
+    assert json.loads((tmp_path / "runs.json").read_text(encoding="utf-8")) == {"x": [["B", "A"]]}
+    assert [b["name"] for b in g.bosses][:2] == ["B", "A"]

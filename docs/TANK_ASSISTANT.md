@@ -123,6 +123,7 @@ reguły lootu). Stan na 2026-12-03:
    `wvt/data/dungeon_overrides.json` (tylko fakty z wiki); kolejność bossów w Stockade nadal umowna.
 
 ## Dziennik
+- 2026-12-03: przewodnik uczy się kolejności bossów z prawdziwych runów (`data/kb/dungeon_runs.json`, ostatnie 10 na dungeon, zapis po ostatnim bossie albo gdy zaczyna się nowy run tego dungeonu); `learned_order` przed ręcznymi poprawkami, które wygrywają. Tłumaczenie: 3 sloty cache (id_slot wg kierunku), nazwy i kontekst za przykładami – mowa PL->EN 3,6–3,9 s -> 2,3–2,8 s w pomiarze, w grze 1,9–3,6 s od puszczenia klawisza.
 - 2026-12-03: przypomnienie o healerze podaje jedyną postać klasy leczącej w grupie (kapłan/druid/szaman/paladyn; przy dwóch i więcej – bez zgadywania); `/wvt healer [imię]` oznacza ją w Tank Commanderze przez jego `/tc healer`, ale nigdy nie odznacza (gdy HealerCount > 0 – nic). Stockade: kolejność z dwóch prawdziwych runów (overrides).
 - 2026-12-03: analiza logów z 2026-12-02: 174 alerty w 26 min (6/min) i po pierwszej poprawce 98 w 26 min (3,5/min), głównie LOST. Symulacja na tych danych → LOST co 15 s, WARN co 30 s, ta sama klasa co 45 s (ok. 1,8/min, górne oszacowanie) + potwierdzenie w addonie 2 s zamiast 1 s. Progi w config: `tank.lost_every_s`, `warn_every_s`, `healer_every_s`, `same_class_s`.
 - 2026-12-03: `/wvt tank` (stan: Tank Commander podłączony, wersja API, ilu healerów zna, liczniki alertów); przypomnienie o `/tc healer` (TANK_NO_HEALER, wymaga Tank Commander z PR #86).

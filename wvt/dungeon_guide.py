@@ -272,6 +272,28 @@ def apply_overrides(zone: str, bosses: list[dict], warnings: list[str],
     return bosses, list(warnings) + extra
 
 
+MAX_SAVED_RUNS = 10  # kill orders kept per dungeon
+
+
+def learned_order(bosses: list[dict], runs: list[list[str]]) -> list[dict]:
+    """Bosses in the order the player really kills them (their mean place in past runs); a boss never killed
+    goes after every boss listed before it in the guide.  No runs: the guide's order."""
+    places: dict[str, list[float]] = {}
+    for run in runs:
+        for i, name in enumerate(run):
+            places.setdefault(name.lower(), []).append(float(i))
+    if not places:
+        return list(bosses)
+    keyed, furthest = [], -1.0
+    for i, b in enumerate(bosses):
+        seen = places.get(b["name"].lower())
+        # never killed: after every boss that comes before it in the guide (not only the one right before it)
+        pos = sum(seen) / len(seen) if seen else furthest + 0.001
+        furthest = max(furthest, pos)
+        keyed.append((pos, i, b))
+    return [b for *_, b in sorted(keyed, key=lambda k: (k[0], k[1]))]
+
+
 def complete_guide(bosses: list[dict], listed: list[tuple[str, bool]]) -> list[dict]:
     """Every boss the article lists is in the guide: the model's order first, a boss it left out is added after
     the one listed before it; "optional" follows the article when it marks a boss as rare."""
@@ -402,9 +424,11 @@ def build_guide(zone: str, llm, out_dir: Optional[Path] = None, force: bool = Fa
 
 class DungeonGuide:
     def __init__(self, say: Callable[[str], object], guide_dir: Optional[Path] = None,
-                 overrides: Optional[Path] = None):
+                 overrides: Optional[Path] = None, runs_path: Optional[Path] = None):
         self.say = say
         self.guide_dir = guide_dir or _guide_dir()
+        self.runs_path = runs_path or (self.guide_dir.parent / "dungeon_runs.json")  # the player's real kill orders
+        self.kill_order: list[str] = []
         self.overrides = overrides  # None = the repo's wvt/data/dungeon_overrides.json
         self.zone = ""
         self.bosses: list[dict] = []
@@ -427,13 +451,43 @@ class DungeonGuide:
                     continue
                 try:
                     data = json.loads(path.read_text(encoding="utf-8"))
-                    self._cache[zone] = apply_overrides(zone, data["bosses"], real_warnings(data.get("warnings")),
+                    bosses = learned_order(data["bosses"], self.past_runs(zone))  # hand-made order still wins
+                    self._cache[zone] = apply_overrides(zone, bosses, real_warnings(data.get("warnings")),
                                                        path=self.overrides)
                 except (OSError, ValueError, KeyError):
                     log.warning("broken dungeon guide %s", path)
                 break
         got = self._cache[zone]
         return got[0] if got else None
+
+    def past_runs(self, zone: str) -> list[list[str]]:
+        try:
+            data = json.loads(self.runs_path.read_text(encoding="utf-8")) if self.runs_path.exists() else {}
+        except (OSError, ValueError):
+            return []
+        for name in _names(zone):
+            if _slug(name) in data:
+                return [list(r) for r in data[_slug(name)] if isinstance(r, list)]
+        return []
+
+    def save_run(self, zone: str, order: list[str]) -> None:
+        """Remember the kill order of a run (at least two bosses) for the order of the next runs."""
+        if len(order) < 2 or not zone:
+            return
+        try:
+            data = json.loads(self.runs_path.read_text(encoding="utf-8")) if self.runs_path.exists() else {}
+        except (OSError, ValueError):
+            data = {}
+        key = _slug(_names(zone)[-1])
+        data[key] = (data.get(key, []) + [list(order)])[-MAX_SAVED_RUNS:]
+        try:
+            self.runs_path.parent.mkdir(parents=True, exist_ok=True)
+            self.runs_path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        except OSError:
+            log.warning("cannot save the dungeon run to %s", self.runs_path)
+            return
+        self._cache.pop(zone, None)  # the next visit is ordered with this run too
+        log.info("dungeon run saved: %s: %s", zone, " > ".join(order))
 
     def match(self, name: str) -> Optional[dict]:
         key = name.strip().lower()
@@ -497,16 +551,21 @@ class DungeonGuide:
             return None
         now = self.clock()
         if self.zone:
-            self._runs[self.zone] = (self.killed, self.told, now)  # left: keep the run for a while
+            self._runs[self.zone] = (self.killed, self.told, now, self.kill_order)  # left: keep the run a while
         self.zone = zone
         bosses = self.load(zone) if zone else None
         self.bosses = list(bosses or [])
         self.warnings = list(self._cache[zone][1]) if bosses and self._cache.get(zone) else []
         run = self._runs.get(zone)
         if run and now - run[2] < INTRO_REPEAT_SECONDS:
-            self.killed, self.told = run[0], run[1]
+            self.killed, self.told, self.kill_order = run[0], run[1], run[3]
             return None  # back through the portal (a death, a flickering entrance): the same run, no new intro
-        self.killed, self.told = set(), set()
+        if run:
+            self.save_run(zone, run[3])  # an unfinished run of this dungeon: its order still teaches
+            self._runs.pop(zone, None)
+            bosses = self.load(zone)
+            self.bosses = list(bosses or [])
+        self.killed, self.told, self.kill_order = set(), set(), []
         self.started_at = now
         if not self.bosses:
             return None
@@ -558,6 +617,7 @@ class DungeonGuide:
             if boss["name"] in self.killed:
                 return None  # the addon may report one kill twice (encounter end + target death)
             self.killed.add(boss["name"])
+            self.kill_order.append(boss["name"])
             nxt = self.next_boss()
             text = f"{boss['name']} pokonany."
             if nxt:
@@ -567,6 +627,8 @@ class DungeonGuide:
                     text += f" Po drodze opcjonalnie: {', '.join(between[:2])}."
             else:
                 text += " To był ostatni boss." + self.run_time()
+                self.save_run(self.zone, self.kill_order)
+                self.kill_order = []  # saved: a later return to this run must not save it again
         else:
             return None
         self.say(spoken(text))
