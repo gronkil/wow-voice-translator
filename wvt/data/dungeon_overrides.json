@@ -7,11 +7,18 @@
       },
       "Cookie": {
         "optional": false
+      },
+      "Sneed's Shredder": {
+        "before": ""
+      },
+      "Sneed": {
+        "tactics": "Wyskakuje z Shreddera, gdy go zniszczycie, i od razu atakuje."
       }
     },
     "warnings": [
       "Po każdym z pierwszych trzech bossów po sali i kopalni krąży 2–3 elitarnych Defiasów, uważaj przy powrocie."
-    ]
+    ],
+    "replace_warnings": true
   },
   "stormwind_stockade": {
     "order": [

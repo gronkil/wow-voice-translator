@@ -183,7 +183,7 @@ def test_the_repo_overrides_file_is_valid_and_names_real_fields():
     for slug, fix in data.items():
         if slug.startswith("_"):
             continue
-        assert set(fix) <= {"bosses", "order", "warnings"}, slug
+        assert set(fix) <= {"bosses", "order", "warnings", "replace_warnings"}, slug
         for fields in fix.get("bosses", {}).values():
             assert set(fields) <= {"before", "tactics", "optional"}, slug
 
@@ -397,3 +397,41 @@ def test_an_unfinished_run_is_saved_when_the_next_run_of_that_dungeon_starts(tmp
     g.on_state(state("X"))
     assert json.loads((tmp_path / "runs.json").read_text(encoding="utf-8")) == {"x": [["B", "A"]]}
     assert [b["name"] for b in g.bosses][:2] == ["B", "A"]
+
+
+def test_generic_advice_is_not_a_tactic():
+    from wvt.dungeon_guide import _say_something
+
+    assert _say_something("Boss uderza mocno i ma duży pancerz. Trzymaj aggro, by uniknąć obrażeń.") == \
+        "Boss uderza mocno i ma duży pancerz."
+    assert _say_something("Boss ma dwóch addów. Trzymaj aggro, by kontrolować walkę.") == "Boss ma dwóch addów."
+    assert _say_something("Skup się na niej.") == ""
+
+
+def test_the_intro_reads_only_the_first_sentence_of_a_long_warning(tmp_path):
+    long = "Uważaj na nagi rzucające czary. Zawsze przerywaj im zaklęcia. Są też niewidzialni satyrowie."
+    (tmp_path / "x.json").write_text(json.dumps({"zone": "X", "bosses": [_boss("A")], "warnings": [long]}),
+                                     encoding="utf-8")
+    said = []
+    g = DungeonGuide(said.append, guide_dir=tmp_path, overrides=tmp_path / "none.json", runs_path=tmp_path / "runs.json")
+    g.on_state(state("X"))
+    assert said[0].endswith("Uwaga: Uważaj na nagi rzucające czary.")
+
+
+def test_the_deadmines_fixes_from_the_wiki_are_applied():
+    from wvt.dungeon_guide import _overrides_path, apply_overrides
+
+    gen = [_boss("Sneed's Shredder"), _boss("Sneed")]
+    gen[0]["before"] = "Przed Shredderem walczycie z Sneedem."
+    bosses, warnings = apply_overrides("Deadmines", gen, ["Nie ma tu ziół ani bestii do skórowania."],
+                                       path=_overrides_path())
+    by = {b["name"]: b for b in bosses}
+    assert by["Sneed's Shredder"]["before"] == "" and "Wyskakuje z Shreddera" in by["Sneed"]["tactics"]
+    assert warnings == ["Po każdym z pierwszych trzech bossów po sali i kopalni krąży 2–3 elitarnych Defiasów, "
+                        "uważaj przy powrocie."]
+
+
+def test_vague_way_descriptions_are_dropped():
+    from wvt.dungeon_guide import _say_something
+
+    assert _say_something("Na drodze do bossa są różne moby i NPC.") == ""

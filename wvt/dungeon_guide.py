@@ -268,6 +268,8 @@ def apply_overrides(zone: str, bosses: list[dict], warnings: list[str],
     if order:
         rank = {n: i for i, n in enumerate(order)}
         bosses = sorted(bosses, key=lambda b: (rank.get(b["name"].lower(), len(order)), bosses.index(b)))
+    if fix.get("replace_warnings"):
+        return bosses, list(fix.get("warnings", []))
     extra = [w for w in fix.get("warnings", []) if w not in warnings]
     return bosses, list(warnings) + extra
 
@@ -323,10 +325,18 @@ def real_warnings(warnings) -> list[str]:
     return [w for w in (str(x).strip() for x in warnings or [] if x) if w and not NO_WARNING.search(w)][:3]
 
 
+FILLER = re.compile(r"(trzymaj aggro|utrzymuj aggro|skup się na (nim|niej|bossie)|bądź ostrożn|kontrol\w* walk|"
+                    r"uważaj na obrażenia|walcz ostrożnie|różne moby)", re.I)
+
+
 def _say_something(text) -> str:
-    """'' for the model's "there is nothing about it" sentences: silence says that better."""
+    """The model's text without what says nothing to a tank: "there is nothing about it" sentences and generic
+    advice ("Trzymaj aggro, by kontrolować walkę.").  '' when nothing is left: silence says that better."""
     t = str(text or "").strip()
-    return "" if NO_WARNING.search(t) else t
+    if NO_WARNING.search(t):
+        return ""
+    sentences = [x for x in re.split(r"(?<=[.!?])\s+", t) if x.strip()]
+    return " ".join(x for x in sentences if not FILLER.search(x)).strip()
 
 
 def clean_guide(path: Path) -> tuple[int, int]:
@@ -451,7 +461,9 @@ class DungeonGuide:
                     continue
                 try:
                     data = json.loads(path.read_text(encoding="utf-8"))
-                    bosses = learned_order(data["bosses"], self.past_runs(zone))  # hand-made order still wins
+                    bosses = [dict(b, before=_say_something(b.get("before")), tactics=_say_something(b.get("tactics")))
+                              for b in data["bosses"]]
+                    bosses = learned_order(bosses, self.past_runs(zone))  # hand-made order still wins
                     self._cache[zone] = apply_overrides(zone, bosses, real_warnings(data.get("warnings")),
                                                        path=self.overrides)
                 except (OSError, ValueError, KeyError):
@@ -529,8 +541,9 @@ class DungeonGuide:
             text += f". Pierwszy: {first['name']}."
             if first["before"]:
                 text += " " + first["before"]
-        if self.warnings:
-            text = text.rstrip(".") + ". Uwaga: " + self.warnings[0]
+        if self.warnings:  # only its first sentence: the intro is heard at the door, not read
+            first_warning = re.split(r"(?<=[.!?])\s+", self.warnings[0].strip())[0]
+            text = text.rstrip(".") + ". Uwaga: " + first_warning
         return text if text.endswith((".", "!")) else text + "."
 
     def status(self) -> str:
