@@ -435,3 +435,70 @@ def test_vague_way_descriptions_are_dropped():
     from wvt.dungeon_guide import _say_something
 
     assert _say_something("Na drodze do bossa są różne moby i NPC.") == ""
+
+
+class _FakeWiki:
+    def __init__(self, pages):
+        self.pages = pages
+
+    def resolve(self, titles):
+        return {t: (t if t in self.pages else None) for t in titles}
+
+    def page(self, title):
+        return {"title": title, "html": self.pages[title]}
+
+
+def test_tactics_come_from_the_abilities_of_the_bosses_own_page(tmp_path):
+    from wvt.dungeon_guide import boss_text, clean_tactic, fill_tactics
+
+    wiki = _FakeWiki({
+        "Baron Silverlaine (Classic)": "<h2><span id='A'>Abilities</span></h2><ul><li>Veil of Shadow - Reduces healing "
+                                       "effects by 75% for 15 sec.</li></ul><h2><span id='N'>Notes</span></h2><p>Lore.</p>",
+        "Baron Silverlaine": "<h2><span id='A'>Abilities</span></h2><p>Retail abilities.</p>",
+        "Arugal": "<h2><span id='N'>Notes</span></h2><p>Only lore here.</p>"})
+    text, title = boss_text(wiki, "Baron Silverlaine")
+    assert title == "Baron Silverlaine (Classic)" and "Veil of Shadow" in text and "Lore" not in text
+    assert boss_text(wiki, "Arugal") == ("", "")
+    assert clean_tactic("BRAK") == "" and clean_tactic("Raz. Dwa. Trzy.") == "Raz. Dwa."
+    path = tmp_path / "sfk.json"
+    path.write_text(json.dumps({"zone": "SFK", "bosses": [_boss("Baron Silverlaine"), _boss("Arugal"),
+                                {"name": "Odo", "optional": False, "before": "", "tactics": "Już jest."}]}),
+                    encoding="utf-8")
+    llm = _FakeLLM(["Rzuca Veil of Shadow: -75% leczenia na 15 s. Healer musi to wiedzieć. Trzecie zdanie."])
+    assert fill_tactics(path, wiki, llm) == 1
+    data = json.loads(path.read_text(encoding="utf-8"))
+    by = {b["name"]: b for b in data["bosses"]}
+    assert by["Baron Silverlaine"]["tactics"] == "Rzuca Veil of Shadow: -75% leczenia na 15 s. Healer musi to wiedzieć."
+    assert by["Baron Silverlaine"]["tactics_source"] == "Baron Silverlaine (Classic)"
+    assert by["Arugal"]["tactics"] == "" and by["Odo"]["tactics"] == "Już jest."  # nothing made up, nothing replaced
+
+
+def test_leftover_brak_and_english_sentences_are_dropped():
+    from wvt.dungeon_guide import clean_tactic
+
+    assert clean_tactic("Serpent Form: zwiększa obrażenia fizyczne. BRAK") == "Serpent Form: zwiększa obrażenia fizyczne."
+    assert clean_tactic("Serra'kis leeches health from all nearby players, so kite him out of the cave.") == ""
+    assert clean_tactic("Trample: zadaje obrażenia wrogom obok. Thunderclap: spowalnia ataki.") == \
+        "Trample: zadaje obrażenia wrogom obok. Thunderclap: spowalnia ataki."
+
+
+def test_tactics_made_from_boss_pages_are_made_again_but_dungeon_tactics_stay(tmp_path):
+    from wvt.dungeon_guide import fill_tactics
+
+    wiki = _FakeWiki({"A (Classic)": "<h2><span id='A'>Abilities</span></h2><p>Trample - hits nearby enemies.</p>",
+                      "B (Classic)": "<h2><span id='A'>Abilities</span></h2><p>Bash - stuns.</p>"})
+    path = tmp_path / "x.json"
+    path.write_text(json.dumps({"zone": "X", "bosses": [
+        {"name": "A", "optional": False, "before": "", "tactics": "Stara rada.", "tactics_source": "A (Classic)"},
+        {"name": "B", "optional": False, "before": "", "tactics": "Z przewodnika dungeonu."}]}), encoding="utf-8")
+    assert fill_tactics(path, wiki, _FakeLLM(["Trample: zadaje obrażenia wrogom obok."])) == 1
+    by = {b["name"]: b for b in json.loads(path.read_text(encoding="utf-8"))["bosses"]}
+    assert by["A"]["tactics"] == "Trample: zadaje obrażenia wrogom obok."
+    assert by["B"]["tactics"] == "Z przewodnika dungeonu."
+
+
+def test_seconds_are_read_in_polish():
+    from wvt.dungeon_guide import spoken
+
+    assert spoken("Hammer of Justice: oszołamia cel na 4 sec.") == "Hammer of Justice: oszołamia cel na 4 sekund"
+    assert spoken("zamraża na 2.50 sek. i tyle") == "zamraża na 2.50 sekund i tyle"

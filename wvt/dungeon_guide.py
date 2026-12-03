@@ -84,6 +84,7 @@ def spoken(text: str) -> str:
     """What the voice reads: no "[22]" quest levels, no brackets around item and quest names."""
     t = re.sub(r"\[\d+\]\s*", "", text)
     t = t.replace("[", "").replace("]", "")
+    t = re.sub(r"(\d+(?:[.,]\d+)?)\s*(sec|sek)\b\.?", r"\1 sekund", t)  # "na 4 sec." -> "na 4 sekund"
     return re.sub(r"\s{2,}", " ", t).strip()
 
 
@@ -430,6 +431,77 @@ def build_guide(zone: str, llm, out_dir: Optional[Path] = None, force: bool = Fa
     return path
 
 
+# --------------------------------------------------------------------------- tactics from the bosses' own pages
+
+BOSS_SECTIONS_WANTED = ("abilit", "strateg", "tactic", "spells")
+MAX_BOSS_CHARS = 1800
+BOSS_SYSTEM = """Name at most TWO of the most dangerous abilities of this World of Warcraft boss and say in Polish what
+each one does, using ONLY the text below (from the Warcraft Wiki).  Format, one per sentence:
+<Ability name in English>: <what it does, in Polish, with the numbers from the text>.
+Example: Veil of Shadow: zmniejsza leczenie o 75% przez 15 sekund.
+No advice, no tactics of your own, nothing that is not in the text.  If the text names no ability, answer: BRAK"""
+
+
+def boss_text(wiki, name: str) -> tuple[str, str]:
+    """(abilities / strategy text, page title) of a boss's own wiki page; ('', '') when there is none.
+    The "(Classic)" version first: the plain title is often today's retail boss.  Lore and notes are left out."""
+    from .kb.wiki import html_to_sections
+
+    candidates = [f"{name} (Classic)", f"{name} (Forever)", name]
+    resolved = wiki.resolve(candidates)
+    for cand in candidates:
+        title = resolved.get(cand)
+        if not title:
+            continue
+        page = wiki.page(title)
+        if not page:
+            continue
+        parts = [f"{head}:\n{text}" for head, text in html_to_sections(page.get("html", ""))
+                 if head and any(k in head.lower().split(">")[-1] for k in BOSS_SECTIONS_WANTED)]
+        if parts:
+            return "\n\n".join(parts)[:MAX_BOSS_CHARS], title
+    return "", ""
+
+
+def fill_tactics(path: Path, wiki, llm) -> int:
+    """Bosses of a guide without tactics get them from their own wiki page (if it has abilities / strategy).
+    Tactics this made before (tactics_source) are made again; those from the dungeon's page are kept."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    added = 0
+    for b in data["bosses"]:
+        if b.get("tactics") and not b.get("tactics_source"):
+            continue
+        b["tactics"] = ""
+        b.pop("tactics_source", None)
+        text, title = boss_text(wiki, b["name"])
+        if not text:
+            continue
+        raw, _ = llm.chat([{"role": "system", "content": BOSS_SYSTEM},
+                           {"role": "user", "content": f"Boss: {b['name']}\n\n{text}"}], max_tokens=160, timeout=300)
+        tactic = _say_something(clean_tactic(raw))
+        if tactic:
+            b["tactics"], b["tactics_source"] = tactic, title
+            added += 1
+    if added:
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return added
+
+
+ENGLISH = re.compile(r"\b(the|and|from|so|him|them|all|nearby|players|out of)\b", re.I)
+POLISH = re.compile(r"[ąćęłńóśźż]|\b(i|na|o|w|z|się|przez|jest|jego)\b", re.I)
+
+
+def clean_tactic(raw: str) -> str:
+    """At most two sentences of the model's answer, without a leftover "BRAK" and without English sentences."""
+    t = re.sub(r"<think>.*?</think>", "", raw or "", flags=re.S).strip().strip('"').strip()
+    t = re.sub(r"\s*\bBRAK\b\.?\s*$", "", t).strip()
+    if not t or t.upper().startswith("BRAK"):
+        return ""
+    sentences = [x for x in re.split(r"(?<=[.!?])\s+", t)
+                 if x.strip() and not (ENGLISH.search(x) and not POLISH.search(x))]
+    return " ".join(sentences[:2])
+
+
 # --------------------------------------------------------------------------- in the game
 
 class DungeonGuide:
@@ -703,7 +775,25 @@ def main(argv: list[str]) -> int:
     s = sub.add_parser("show")
     s.add_argument("zone")
     sub.add_parser("clean", help="przepuść gotowe przewodniki przez kontrole (zmyślone taktyki, puste zdania)")
+    t = sub.add_parser("tactics", help="uzupełnij brakujące taktyki ze stron bossów na wiki (Abilities / Strategy)")
+    t.add_argument("zones", nargs="*")
     args = ap.parse_args(argv)
+    if args.cmd == "tactics":
+        from .config import Config
+        from .kb.net import PoliteClient
+        from .kb.wiki import Wiki
+
+        paths = sorted(_guide_dir().glob("*.json"))
+        if args.zones:
+            wanted = {_slug(n) for z in args.zones for n in _names(z)}
+            paths = [p for p in paths if p.stem in wanted]
+        wiki, llm = Wiki(PoliteClient()), _build_llm(Config.load())
+        try:
+            for path in paths:
+                print(f"  {path.stem}: +{fill_tactics(path, wiki, llm)} taktyk", flush=True)
+        finally:
+            llm.stop()
+        return 0
     if args.cmd == "clean":
         for path in sorted(_guide_dir().glob("*.json")):
             was, now = clean_guide(path)
