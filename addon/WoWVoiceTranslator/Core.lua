@@ -1315,7 +1315,7 @@ local tankStats = { seen = 0, queued = 0, dropped = 0 }
 -- Tank Commander escalates at once and calms down after 0.7 s, so the first moment of a pull often shows "LOST" while
 -- the tank is only building threat. An alert is therefore passed on only when it is still there after a short wait
 -- (asked again with GetUnitAlert); one that ended in the meantime is forgotten.
-local TANK_CONFIRM_SECONDS = { [P.TANK_LOST] = 1.0, [P.TANK_WARN] = 1.0, [P.TANK_HEALER] = 0.4 }
+local TANK_CONFIRM_SECONDS = { [P.TANK_LOST] = 2.0, [P.TANK_WARN] = 2.0, [P.TANK_HEALER] = 0.4 } -- 2 s: a DPS who rips a mob for a moment, taunted back at once, is no news
 -- the first seconds of a fight: the tank is picking the mobs up, so "lost" / "about to lose" would only be noise;
 -- an alert that is still there when they are over is said then. A mob on the healer is said at once.
 local PULL_GRACE_SECONDS = 3.0

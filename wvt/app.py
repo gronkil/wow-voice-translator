@@ -561,8 +561,14 @@ class TranslatorApp:
                                       int(self.cfg.get("tank.rate", 2)), volume)
                 if not speaker.start():
                     return
-            self.tank = TankAssistant(speaker, min_gap=float(self.cfg.get("tank.min_gap_s", 1.2)),
-                                      enabled=not self.cfg.get("tank.muted", False))
+            from . import protocol as _p
+
+            cooldowns = {_p.TANK_HEALER: float(self.cfg.get("tank.healer_every_s", 4)),
+                         _p.TANK_LOST: float(self.cfg.get("tank.lost_every_s", 15)),
+                         _p.TANK_WARN: float(self.cfg.get("tank.warn_every_s", 30))}
+            self.tank = TankAssistant(speaker, cooldowns=cooldowns, min_gap=float(self.cfg.get("tank.min_gap_s", 1.2)),
+                                      enabled=not self.cfg.get("tank.muted", False),
+                                      same_class=float(self.cfg.get("tank.same_class_s", 45)))
             if self.cfg.get("tank.dungeon_guide", True):
                 from .dungeon_guide import DungeonGuide
 

@@ -39,7 +39,11 @@ DEFAULTS: dict[str, Any] = {
         "rate": 2,  # -10..10, tylko sapi
         "volume": 40,  # 0..100
         "min_gap_s": 1.2,
-        "loot_rules": True,  # lider slyszy, gdy ktos da need na przedmiot nie dla swojej klasy
+        "loot_rules": True,
+        "lost_every_s": 15,  # "Straciłeś aggro" najwyzej co tyle sekund
+        "warn_every_s": 30,  # "X przebija aggro" najwyzej co tyle sekund
+        "healer_every_s": 4,  # "Healer pod atakiem"
+        "same_class_s": 45,  # o tej samej klasie (np. mag) nie czesciej niz co tyle sekund  # lider slyszy, gdy ktos da need na przedmiot nie dla swojej klasy
     },
     "assistant": {
         "enabled": True,

@@ -26,8 +26,9 @@ CLASS_NAMES = {1: "wojownik", 2: "paladyn", 3: "łowca", 4: "łotrzyk", 5: "kap�
 
 # higher number = more urgent; an urgent alert may cut off a less urgent sentence that is still being spoken
 PRIORITY = {protocol.TANK_HEALER: 3, protocol.TANK_LOST: 2, protocol.TANK_WARN: 1}
-DEFAULT_COOLDOWNS = {protocol.TANK_HEALER: 4.0, protocol.TANK_LOST: 6.0, protocol.TANK_WARN: 8.0}
-WARN_AFTER_ANY_SECONDS = 10.0  # "X przebija aggro" is dropped when X was in any alert this recently
+# Tuned on two real Stockade runs (2026-12-02): with 6 / 8 s the voice still spoke 3.5 times a minute.
+DEFAULT_COOLDOWNS = {protocol.TANK_HEALER: 4.0, protocol.TANK_LOST: 15.0, protocol.TANK_WARN: 30.0}
+SAME_CLASS_SECONDS = 45.0  # lost / about-to-lose aggro about a class said this recently is not said again
 SAME_SENTENCE_SECONDS = 15.0  # "Straciłeś aggro: paladyn!" again only after this (a busy pull repeats it)
 
 
@@ -250,8 +251,10 @@ class TankAssistant:
 
     def __init__(self, speaker, cooldowns: Optional[dict] = None, min_gap: float = 1.2, window: float = 0.3,
                  clock: Callable[[], float] = time.monotonic, enabled: bool = True,
-                 schedule: Optional[Callable[[float, Callable[[], None]], None]] = None):
+                 schedule: Optional[Callable[[float, Callable[[], None]], None]] = None,
+                 same_class: float = SAME_CLASS_SECONDS):
         self.speaker = speaker
+        self.same_class = same_class
         self.cooldowns = dict(DEFAULT_COOLDOWNS if cooldowns is None else cooldowns)
         self.min_gap = min_gap
         self.window = window
@@ -306,10 +309,10 @@ class TankAssistant:
             self.skipped += 1
             return None  # the very same sentence was said a moment ago
         classes = {al.class_id for al in alerts if al.kind == top and al.class_id}
-        if top == protocol.TANK_WARN and classes and all(
-                now - self._last_class_at.get(c, -1e9) < WARN_AFTER_ANY_SECONDS for c in classes):
+        if top != protocol.TANK_HEALER and classes and all(
+                now - self._last_class_at.get(c, -1e9) < self.same_class for c in classes):
             self.skipped += 1
-            return None  # "about to take aggro" about someone we have just talked about adds nothing
+            return None  # aggro trouble with the same class again: the tank already knows who it is
         busy = now < self._speaking_until
         if busy and prio <= self._speaking_priority:
             self.skipped += 1

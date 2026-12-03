@@ -123,6 +123,7 @@ reguły lootu). Stan na 2026-12-03:
    `wvt/data/dungeon_overrides.json` (tylko fakty z wiki); kolejność bossów w Stockade nadal umowna.
 
 ## Dziennik
+- 2026-12-03: analiza logów z 2026-12-02: 174 alerty w 26 min (6/min) i po pierwszej poprawce 98 w 26 min (3,5/min), głównie LOST. Symulacja na tych danych → LOST co 15 s, WARN co 30 s, ta sama klasa co 45 s (ok. 1,8/min, górne oszacowanie) + potwierdzenie w addonie 2 s zamiast 1 s. Progi w config: `tank.lost_every_s`, `warn_every_s`, `healer_every_s`, `same_class_s`.
 - 2026-12-03: `/wvt tank` (stan: Tank Commander podłączony, wersja API, ilu healerów zna, liczniki alertów); przypomnienie o `/tc healer` (TANK_NO_HEALER, wymaga Tank Commander z PR #86).
 - 2026-12-03: drugi run Stockade w grupie: przewodnik i „Dungeon zrobiony w 28 minut” działają, zabicia bossów wykrywane. Nadal ok. 4 alerty/min, często pary „X przebija” + „Straciłeś: X” – WARN o klasie, o której był alert w ostatnich 10 s, jest pomijany. Gosia czytała „[22]” – nawiasy i poziomy questów usuwane z mowy (`spoken`).
 - 2026-12-02 noc: kontrola zmyślonych taktyk (`grounded`): taktyka zostaje tylko, gdy wiki opisuje bossa w zdaniu, nie tylko wymienia go na liście; puste zdania („nie ma specyficznych taktyk”) wycinane. `python -m wvt.dungeon_guide clean` czyści gotowe przewodniki bez modelu: 53 → 23 taktyki (Stratholme 25 → 0: wiki ma tam tylko listę nazw).

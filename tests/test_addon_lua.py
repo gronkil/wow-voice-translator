@@ -1088,7 +1088,7 @@ def test_no_lost_aggro_solo_or_when_nobody_of_the_party_has_the_mob(voice):
     g.WVT_IN_GROUP = False
     g.WVT_TC_NOW["Creature-0-1"] = "LOST"
     cb("ALERT_CHANGED", "Creature-0-1", "LOST")  # solo: nobody could take it from the tank
-    assert [p for p in _collect(g, mock, 2) if p.type == P.TYPE_TANK] == []
+    assert [p for p in _collect(g, mock, 3) if p.type == P.TYPE_TANK] == []  # past the 2 s confirmation
     g.WVT_IN_GROUP = True
     g.WVT_TC_NOW["Creature-0-9"] = "LOST"
     cb("ALERT_CHANGED", "Creature-0-9", "LOST")  # in a group, but the mob is on nobody we know

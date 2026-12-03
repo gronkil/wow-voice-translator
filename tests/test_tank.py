@@ -69,12 +69,12 @@ def test_alerts_within_the_window_are_spoken_as_one_sentence():
 def test_same_alert_is_not_repeated_before_its_cooldown():
     a, sp, clock = make()
     assert a.on_packet(pkt(P.TANK_LOST, cls=3)) == "Straciłeś aggro: łowca!"
-    clock.t += 1.0
-    assert a.on_packet(pkt(P.TANK_LOST, cls=3)) is None  # cooldown 6 s
+    clock.t += 10.0
+    assert a.on_packet(pkt(P.TANK_LOST, cls=2)) is None  # any lost aggro: at most every 15 s
     clock.t += 6.0
-    assert a.on_packet(pkt(P.TANK_LOST, cls=3)) is None  # the same sentence within 15 s
-    assert a.on_packet(pkt(P.TANK_LOST, cls=2)) == "Straciłeś aggro: paladyn!"  # another class: said
-    clock.t += 20.0
+    assert a.on_packet(pkt(P.TANK_LOST, cls=3)) is None  # the hunter again within 45 s
+    assert a.on_packet(pkt(P.TANK_LOST, cls=2)) == "Straciłeś aggro: paladyn!"  # another class after 15 s: said
+    clock.t += 50.0
     assert a.on_packet(pkt(P.TANK_LOST, cls=3)) == "Straciłeś aggro: łowca!"
     assert len(sp.said) == 3 and a.skipped == 2
 
@@ -120,10 +120,10 @@ def test_assistant_comments_are_not_read_by_the_local_voice_only_answers():
 def test_about_to_take_aggro_is_dropped_right_after_any_alert_about_that_class():
     a, sp, clock = make()
     assert a.on_packet(pkt(P.TANK_LOST, cls=3)) == "Straciłeś aggro: łowca!"
-    clock.t += 8.5  # past the WARN cooldown, but the hunter was talked about 8.5 s ago
+    clock.t += 35  # past the WARN cooldown, but the hunter was talked about 35 s ago
     assert a.on_packet(pkt(P.TANK_WARN, cls=3)) is None
     assert a.on_packet(pkt(P.TANK_WARN, cls=8)) == "Mag przebija aggro."  # someone else: said
-    clock.t += 12
+    clock.t += 40
     assert a.on_packet(pkt(P.TANK_WARN, cls=3)) == "Łowca przebija aggro."
 
 
