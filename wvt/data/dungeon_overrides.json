@@ -1,19 +1,34 @@
 {
-  "_doc": "Ręczne poprawki przewodników (wvt/dungeon_guide.py, apply_overrides). Klucz = slug nazwy dungeonu. Tylko fakty z wiki.",
+  "_doc": "Ręczne poprawki przewodników (wvt/dungeon_guide.py, apply_overrides). Klucz = slug nazwy dungeonu. Tylko fakty z wiki albo z prawdziwych przebiegów (kolejność w Stockade: dwa runy 2026-12-02, ta sama kolejność zabić).",
   "deadmines": {
     "bosses": {
       "Mr. Smite": {
         "before": "Przed drzwiami do doków weź z wnęki Defias Gunpowder: proch otwiera drzwi, ale wybuch alarmuje Mr. Smite'a. Łotrzyk może otworzyć zamek po cichu."
       },
-      "Cookie": {"optional": false}
+      "Cookie": {
+        "optional": false
+      }
     },
     "warnings": [
       "Po każdym z pierwszych trzech bossów po sali i kopalni krąży 2–3 elitarnych Defiasów, uważaj przy powrocie."
     ]
   },
   "stormwind_stockade": {
+    "order": [
+      "Targorr the Dread",
+      "Dextren Ward",
+      "Kam Deepfury",
+      "Hamhock",
+      "Bruegal Ironknuckle",
+      "Bazil Thredd"
+    ],
     "bosses": {
-      "Bruegal Ironknuckle": {"optional": true}
+      "Bruegal Ironknuckle": {
+        "optional": true
+      },
+      "Bazil Thredd": {
+        "before": ""
+      }
     }
   }
 }

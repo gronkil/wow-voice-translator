@@ -344,3 +344,15 @@ def test_quest_levels_and_brackets_are_not_read_aloud(tmp_path):
     g, said = _guide_with(tmp_path, [{"name": "A", "optional": False, "before": "Quest [22] A.", "tactics": ""}])
     g.on_state(state("X"))
     assert "[" not in said[0] and "Quest A." in said[0]
+
+
+def test_the_stockade_follows_the_order_of_real_runs():
+    from wvt.dungeon_guide import _overrides_path, apply_overrides
+
+    generated = [{"name": n, "optional": False, "before": "Wymagany quest [22] Bazil Thredd." if n == "Bazil Thredd" else "",
+                  "tactics": ""} for n in ("Dextren Ward", "Hamhock", "Kam Deepfury", "Targorr the Dread",
+                                           "Bruegal Ironknuckle", "Bazil Thredd")]
+    bosses, _ = apply_overrides("Stormwind Stockade", generated, [], path=_overrides_path())
+    assert [b["name"] for b in bosses] == ["Targorr the Dread", "Dextren Ward", "Kam Deepfury", "Hamhock",
+                                           "Bruegal Ironknuckle", "Bazil Thredd"]
+    assert bosses[-1]["before"] == "" and bosses[4]["optional"] is True
