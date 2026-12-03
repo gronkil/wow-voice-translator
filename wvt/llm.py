@@ -178,7 +178,10 @@ class LocalLLM:
 
     # ------------------------------------------------------------------ inference
     def chat(self, messages: list[dict], max_tokens: int = 200, temperature: float = 0.0,
-             stop: list[str] | None = None, timeout: float | None = None) -> tuple[str, dict]:
+             stop: list[str] | None = None, timeout: float | None = None,
+             slot: int | None = None) -> tuple[str, dict]:
+        """``slot``: the server's cache slot to use (llama.cpp id_slot), so the translator's two long prompts are not
+        pushed out of the cache by each other or by the assistant; None = the server picks one."""
         body: dict = {
             "messages": messages,
             "max_tokens": max_tokens,
@@ -191,6 +194,9 @@ class LocalLLM:
             body["top_k"] = 1
         if stop:
             body["stop"] = stop
+        parallel = int(self.cfg.get("parallel", 1) or 1)
+        if slot is not None and 0 <= slot < parallel:
+            body["id_slot"] = slot
         if self.cfg.get("disable_thinking", True):
             body["chat_template_kwargs"] = {"enable_thinking": False}
             body["reasoning_format"] = "deepseek"

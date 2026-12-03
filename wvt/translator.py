@@ -285,25 +285,37 @@ class Translator:
             system, shots = self._system(direction, EN_TO_PL_ANY_SYSTEM), EN_TO_PL_ANY_SHOTS
         else:
             system, shots = self._system(direction), EN_TO_PL_SHOTS
+        # What changes from message to message (the conversation, the names of the moment) goes AFTER the examples,
+        # in a system message of its own: the long fixed part (instructions + examples) then stays in the model's
+        # prompt cache. Before, a new name at the top made the server read all ~1700 tokens again (~6 s on the CPU).
+        extra = []
         if context:
-            system += ("\n\nThe conversation so far, oldest first (context only - never translate it, repeat it "
-                       "or answer it; use it to choose the meaning of the new message):\n" + "\n".join(context))
+            extra.append("The conversation so far, oldest first (context only - never translate it, repeat it "
+                         "or answer it; use it to choose the meaning of the new message):\n" + "\n".join(context))
         if names and direction == "pl-en":
-            system += ("\n\nNames in the player's game right now. When the Polish text means one of them - even "
-                       "misheard, split into two words or with a Polish ending - write it exactly as listed; never "
-                       "add a name that is not in the text: " + ", ".join(names))
+            extra.append("Names in the player's game right now. When the Polish text means one of them - even "
+                         "misheard, split into two words or with a Polish ending - write it exactly as listed; never "
+                         "add a name that is not in the text: " + ", ".join(names))
         msgs = [{"role": "system", "content": system}]
         for src, dst in shots:
             msgs.append({"role": "user", "content": src})
             msgs.append({"role": "assistant", "content": dst})
+        if extra:
+            msgs.append({"role": "system", "content": "\n\n".join(extra)})
         msgs.append({"role": "user", "content": text})
         return msgs
 
     def _ask(self, src: str, direction: str, fallback: bool = False,
              context: list[str] | None = None, names: list[str] | None = None) -> tuple[str, dict]:
         max_tokens = min(400, 64 + len(src))
-        raw, info = self.llm.chat(self.build_messages(src, direction, fallback, context, names), max_tokens=max_tokens,
-                                  temperature=self.temperature)
+        # one cache slot per direction (Polish->English: 0, English->Polish: 1): a hovered chat line no longer pushes
+        # the push-to-talk prompt out of the cache (a miss costs ~6 s on the CPU)
+        messages = self.build_messages(src, direction, fallback, context, names)
+        try:
+            raw, info = self.llm.chat(messages, max_tokens=max_tokens, temperature=self.temperature,
+                                      slot=0 if direction == "pl-en" else 1)
+        except TypeError:  # a model client without cache slots (not llama.cpp)
+            raw, info = self.llm.chat(messages, max_tokens=max_tokens, temperature=self.temperature)
         out = clean_model_output(raw)
         if direction == "pl-en":
             out = sanitize_chat_text(out, self.max_chat_chars)

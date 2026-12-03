@@ -287,8 +287,10 @@ def test_the_translator_is_told_the_names_of_the_moment():
     llm = LLM()
     tr = Translator(llm, {})
     assert tr.translate("Zaproś Targasa", "pl-en", names=["Thargas", "Kharanos"]).text == "Inviting Thargas"
-    system = llm.msgs[-1][0]["content"]
-    assert "Names in the player's game right now" in system and system.endswith("Thargas, Kharanos")
+    late = llm.msgs[-1][-2]  # after the examples, so the long fixed part stays in the model's prompt cache
+    assert late["role"] == "system" and late["content"].endswith("Thargas, Kharanos")
+    assert "Names in the player's game right now" in late["content"]
+    assert "Thargas" not in llm.msgs[-1][0]["content"]  # the first system message does not change with the names
     tr.translate("Zaproś Targasa", "pl-en", names=["Thargas", "Kharanos"])
     assert len(llm.msgs) == 1  # the same line with the same names: from the cache
     tr.translate("Zaproś Targasa", "pl-en")

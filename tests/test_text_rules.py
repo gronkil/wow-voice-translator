@@ -201,8 +201,10 @@ def test_translation_gets_the_conversation_and_caches_per_conversation():
     tr = Translator(llm, {})
     talk = ["Ann: great, see you tomorrow", "You: sure"]
     assert tr.translate("dzięki, cześć", "pl-en", context=talk).text == "thx, bye"
-    system = llm.calls[-1][0]["content"]
-    assert "Ann: great, see you tomorrow" in system and "never translate it" in system
+    late = llm.calls[-1][-2]  # after the examples, so the long fixed part stays in the model's prompt cache
+    assert late["role"] == "system"
+    assert "Ann: great, see you tomorrow" in late["content"] and "never translate it" in late["content"]
+    assert "Ann: great" not in llm.calls[-1][0]["content"]
     assert llm.calls[-1][-1] == {"role": "user", "content": "dzięki, cześć"}  # only the message is translated
     llm.reply = "hi"
     assert tr.translate("cześć", "pl-en").text == "hi"  # no conversation: a greeting

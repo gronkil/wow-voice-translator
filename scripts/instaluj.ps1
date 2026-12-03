@@ -93,7 +93,7 @@ from pathlib import Path
 path, mode, threads, volume = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
 cfg = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 llm = cfg.setdefault("llm", {})
-llm.update({"context": 2048, "parallel": 1})
+llm.update({"context": 6144, "parallel": 3})  # one cache slot per translation direction + one for the rest
 if mode == "gpu":
     llm.update({"gpu_layers": 999, "extra_args": []})
 else:

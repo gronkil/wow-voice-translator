@@ -150,8 +150,8 @@ DEFAULTS: dict[str, Any] = {
         "model_path": "models/llm/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf",
         "host": "127.0.0.1",
         "port": 39281,
-        "context": 4096,
-        "parallel": 2,
+        "context": 6144,  # 3 x 2048: one cache slot per translation direction + one for the assistant
+        "parallel": 3,
         "gpu_layers": 999,
         "extra_args": [],
         "disable_thinking": True,
