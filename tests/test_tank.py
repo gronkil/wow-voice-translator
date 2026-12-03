@@ -30,7 +30,9 @@ def pkt(kind, name="", cls=0):
 def make(**kw):
     sp, clock = FakeSpeaker(), Clock()
     kw.setdefault("window", 0)  # no waiting in tests: every packet is spoken at once
-    return TankAssistant(sp, clock=clock, **kw), sp, clock
+    a = TankAssistant(sp, clock=clock, **kw)
+    a.in_instance = True  # most tests are about a dungeon; the dungeon-only rule has its own test
+    return a, sp, clock
 
 
 def test_sentences_use_classes_never_nicknames():
@@ -60,6 +62,7 @@ def test_alerts_within_the_window_are_spoken_as_one_sentence():
     waiting = []
     sp, clock = FakeSpeaker(), Clock()
     a = TankAssistant(sp, clock=clock, window=0.5, schedule=lambda d, fn: waiting.append(fn))
+    a.in_instance = True
     assert a.on_packet(pkt(P.TANK_LOST, cls=3)) is None and a.on_packet(pkt(P.TANK_LOST, cls=7)) is None
     assert len(waiting) == 1 and sp.said == []  # one timer, nothing said yet
     assert a.flush() == "Straciłeś aggro: łowca i szaman!"
@@ -134,6 +137,7 @@ class VolSpeaker(FakeSpeaker):
 def test_wvt_glos_sets_the_volume_and_mutes_the_assistant():
     sp, clock = VolSpeaker(), Clock()
     a = TankAssistant(sp, clock=clock, window=0)
+    a.in_instance = True
     assert a.setting("15") == "Głośność 15." and sp.volume == 15
     assert a.setting("off") == "Asystent tanka wyciszony." and a.enabled is False
     assert a.on_packet(pkt(P.TANK_HEALER)) is None  # muted: no alerts
@@ -155,9 +159,23 @@ def test_the_healer_reminder_is_said_later_when_an_alert_is_being_said():
     waiting = []
     sp, clock = FakeSpeaker(), Clock()
     a = TankAssistant(sp, clock=clock, window=0, schedule=lambda d, fn: waiting.append(fn))
+    a.in_instance = True
     a.on_packet(pkt(P.TANK_LOST, cls=3))  # an alert is being said
     a.say_info_later("Przypomnienie.")
     assert sp.said == ["Straciłeś aggro: łowca!"] and len(waiting) == 1
     clock.t += 10  # the alert is over
     waiting.pop()()
     assert sp.said[-1] == "Przypomnienie."
+
+
+def test_aggro_alerts_only_in_dungeons_but_the_healer_alarm_everywhere():
+    a, sp, clock = make()
+    a.in_instance = False
+    assert a.on_packet(pkt(P.TANK_LOST, cls=3)) is None  # group quests outside: no aggro chatter
+    assert a.on_packet(pkt(P.TANK_WARN, cls=8)) is None
+    assert a.on_packet(pkt(P.TANK_HEALER)) == "Healer pod atakiem!"
+    a.in_instance = True
+    clock.t += 20
+    assert a.on_packet(pkt(P.TANK_LOST, cls=3)) == "Straciłeś aggro: łowca!"
+    b, _, _ = make(only_in_dungeons=False)
+    assert b.on_packet(pkt(P.TANK_LOST, cls=3)) == "Straciłeś aggro: łowca!"  # the switch in config.json

@@ -568,7 +568,8 @@ class TranslatorApp:
                          _p.TANK_WARN: float(self.cfg.get("tank.warn_every_s", 30))}
             self.tank = TankAssistant(speaker, cooldowns=cooldowns, min_gap=float(self.cfg.get("tank.min_gap_s", 1.2)),
                                       enabled=not self.cfg.get("tank.muted", False),
-                                      same_class=float(self.cfg.get("tank.same_class_s", 45)))
+                                      same_class=float(self.cfg.get("tank.same_class_s", 45)),
+                                      only_in_dungeons=bool(self.cfg.get("tank.alerts_only_in_dungeons", True)))
             if self.cfg.get("tank.dungeon_guide", True):
                 from .dungeon_guide import DungeonGuide
 
@@ -751,6 +752,8 @@ class TranslatorApp:
             return
         try:
             if pkt.type == protocol.TYPE_STATE and pkt.state is not None:
+                if self.tank is not None:
+                    self.tank.in_instance = bool(pkt.state.flags & protocol.SFLAG_INSTANCE)
                 if self.guide is not None:
                     self.guide.on_state(pkt.state)
                 if self.loot_rules is not None:

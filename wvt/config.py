@@ -40,6 +40,7 @@ DEFAULTS: dict[str, Any] = {
         "volume": 40,  # 0..100
         "min_gap_s": 1.2,
         "loot_rules": True,
+        "alerts_only_in_dungeons": True,  # "Straciłeś aggro" / "przebija" tylko w instancji; healer wszedzie
         "lost_every_s": 15,  # "Straciłeś aggro" najwyzej co tyle sekund
         "warn_every_s": 30,  # "X przebija aggro" najwyzej co tyle sekund
         "healer_every_s": 4,  # "Healer pod atakiem"

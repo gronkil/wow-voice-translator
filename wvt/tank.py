@@ -261,9 +261,11 @@ class TankAssistant:
     def __init__(self, speaker, cooldowns: Optional[dict] = None, min_gap: float = 1.2, window: float = 0.3,
                  clock: Callable[[], float] = time.monotonic, enabled: bool = True,
                  schedule: Optional[Callable[[float, Callable[[], None]], None]] = None,
-                 same_class: float = SAME_CLASS_SECONDS):
+                 same_class: float = SAME_CLASS_SECONDS, only_in_dungeons: bool = True):
         self.speaker = speaker
         self.same_class = same_class
+        self.only_in_dungeons = only_in_dungeons  # lost / about-to-lose aggro only inside an instance
+        self.in_instance = False  # from the game state (SFLAG_INSTANCE)
         self.cooldowns = dict(DEFAULT_COOLDOWNS if cooldowns is None else cooldowns)
         self.min_gap = min_gap
         self.window = window
@@ -292,6 +294,9 @@ class TankAssistant:
         """Take a TYPE_TANK packet.  With a window the sentence comes later (returns None); without one, at once."""
         if pkt.type != protocol.TYPE_TANK or pkt.tank is None or not self.enabled:
             return None
+        if self.only_in_dungeons and not self.in_instance and pkt.tank.kind in (protocol.TANK_LOST, protocol.TANK_WARN):
+            self.skipped += 1
+            return None  # group quests outside: aggro jumps all the time, that is not news; the healer alarm still is
         with self._lock:
             self._pending.append(pkt.tank)
             if self.window > 0:
