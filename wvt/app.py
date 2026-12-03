@@ -733,11 +733,12 @@ class TranslatorApp:
                              pkt.tank.name.replace("\t", " -> "))
                     if self.loot_rules is not None:
                         self.loot_rules.on_tank(pkt.tank)
-                elif pkt.tank is not None and pkt.tank.kind == protocol.TANK_NO_HEALER:
+                elif pkt.tank is not None and pkt.tank.kind in (protocol.TANK_NO_HEALER, protocol.TANK_HEALER_MARKED):
                     if self.tank is not None:
-                        from .tank import no_healer_text
+                        from .tank import healer_marked_text, no_healer_text
 
-                        text = no_healer_text(pkt.tank)
+                        text = (healer_marked_text(pkt.tank) if pkt.tank.kind == protocol.TANK_HEALER_MARKED
+                                else no_healer_text(pkt.tank))
                         self.tank.say_info_later(text)  # sent once per visit: it must not be lost under an alert
                         log.info("tank: %s", text)
                 elif pkt.tank is not None and pkt.tank.kind == protocol.TANK_SETTING:

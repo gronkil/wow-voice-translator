@@ -57,6 +57,7 @@ local defaults = {
 	voiceDebug = false,
 	assistant = true, -- pass chat lines and the player's state to the voice assistant (never spoken, free)
 	tankOnly = false, -- /wvt asystent tank: only the game state and Tank Commander alerts (far fewer signal flashes)
+	healerAuto = true, -- /wvt healer auto: the one party member whose class can heal is marked in Tank Commander
 }
 
 local KIND = {
@@ -1482,6 +1483,7 @@ end
 local HEALER_CHECK_SECONDS = 10
 local HEALING_CLASSES = { PRIEST = true, DRUID = true, SHAMAN = true, PALADIN = true }
 local healerCheckAt, healerReminded, healerCandidate = -1000, false, nil
+local healerAutoMarked = {} -- names marked automatically this session: /tc healer toggles, so never twice
 
 -- the one party member whose class can heal (a suggestion only: the player confirms with /wvt healer)
 local function HealerCandidate()
@@ -1506,18 +1508,31 @@ local function CheckHealer(now)
 		return
 	end
 	healerCheckAt = now
-	if not IsTrue((SafeCall(IsInInstance))) then
+	local inInstance = IsTrue((SafeCall(IsInInstance)))
+	if not inInstance then
 		healerReminded = false -- a new visit may need the reminder again
-		return
 	end
 	local api = _G.TankCommanderAPI
-	if healerReminded or not IsTrue(SafeCall(IsInGroup)) or not (api and type(api.HealerCount) == "function") then
+	if not IsTrue(SafeCall(IsInGroup)) or not (api and type(api.HealerCount) == "function") then
 		return
 	end
 	local ok, n = pcall(api.HealerCount)
-	if ok and Plain(n, "number") == 0 then
+	if not ok or Plain(n, "number") ~= 0 then
+		return
+	end
+	healerCandidate = HealerCandidate()
+	local slash = type(SlashCmdList) == "table" and SlashCmdList["TANKCOMMANDER"]
+	if db.healerAuto ~= false and healerCandidate and type(slash) == "function"
+		and not healerAutoMarked[healerCandidate.name] then
+		healerAutoMarked[healerCandidate.name] = true
+		-- anywhere in a group (the healer alarm works anywhere): only the one who can heal, said aloud so a wrong
+		-- guess (a damage paladin) is heard and undone with /tc healer <name>
+		slash("healer " .. healerCandidate.name)
+		QueueTank(P.TANK_HEALER_MARKED, healerCandidate.name, healerCandidate.class)
+		return
+	end
+	if inInstance and not healerReminded then
 		healerReminded = true
-		healerCandidate = HealerCandidate()
 		QueueTank(P.TANK_NO_HEALER, healerCandidate and healerCandidate.name or "", healerCandidate and healerCandidate.class)
 	end
 end
@@ -2246,6 +2261,10 @@ SlashCmdList["WOWVOICETRANSLATOR"] = function(msg)
 		Print("panel glosow: " .. (db.panelShown and "widoczny" or "ukryty"))
 	elseif cmd == "inv" or cmd == "kick" or cmd == "lead" or cmd == "raid" or cmd == "leave" or cmd == "ready" then
 		GroupCommand(cmd, rest)
+	elseif cmd == "healer" and strmatch(strlower(rest or ""), "^auto") then
+		local v = strlower(strmatch(rest, "^%S+%s*(.-)$") or "")
+		db.healerAuto = (v == "on" or v == "wl") and true or (v == "off" or v == "wyl") and false or not (db.healerAuto ~= false)
+		Print("automatyczne oznaczanie healera: " .. OnOff(db.healerAuto))
 	elseif cmd == "healer" then
 		Print(TK.MarkHealer(rest or ""))
 	elseif cmd == "tank" then
@@ -2322,6 +2341,6 @@ SlashCmdList["WOWVOICETRANSLATOR"] = function(msg)
 		Print("/wvt on | off | test | dwell <s> | say [on|off] | party [on|off] | lang en|pl | panel | voice | voicedebug")
 		Print("/wvt inv Imie1 Imie2 | kick Imie | lead Imie | raid | leave | ready | asystent [on|off|tank|pelny] | questy")
 		Print("/wvt way <mapa> <x> <y> [opis] | way clear | track <numer questa>")
-		Print("asystent tanka: /wvt tank (stan) | healer [imie] | dalej (nastepny boss) | glos 0-100|on|off | asystent tank|pelny | tanktest")
+		Print("asystent tanka: /wvt tank (stan) | healer [imie] | healer auto on|off | dalej (nastepny boss) | glos 0-100|on|off | asystent tank|pelny | tanktest")
 	end
 end

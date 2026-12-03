@@ -1150,6 +1150,7 @@ def test_the_reminder_names_the_one_member_who_can_heal_and_wvt_healer_marks_the
     rt.execute(HEALER_MOCK)
     rt.execute(ROSTER_MOCK)  # party1 Legolas (hunter), party2 Rey (priest)
     rt.execute("WVT_TC_SLASH = {} SlashCmdList['TANKCOMMANDER'] = function(msg) WVT_TC_SLASH[#WVT_TC_SLASH + 1] = msg end")
+    slash("healer auto off")  # the suggestion only; the automatic mode has its own test
     tanks = [p.tank for p in _collect(g, mock, 12) if p.type == P.TYPE_TANK]
     assert [(t.kind, t.name, t.class_id) for t in tanks] == [(P.TANK_NO_HEALER, "Rey", 5)]
     slash("healer")
@@ -1169,3 +1170,26 @@ def test_no_name_is_guessed_when_two_members_could_heal(voice):
     assert [(t.kind, t.name) for t in tanks] == [(P.TANK_NO_HEALER, "")]
     slash("healer")
     assert "podaj imie" in str(list(mock.prints.values())[-1])
+
+
+def test_the_one_member_who_can_heal_is_marked_automatically_once_and_anywhere(voice):
+    rt, g, mock, _, slash = voice
+    rt.execute(HEALER_MOCK)
+    rt.execute(ROSTER_MOCK)  # party1 Legolas (hunter), party2 Rey (priest)
+    rt.execute("WVT_TC_SLASH = {} SlashCmdList['TANKCOMMANDER'] = function(msg) WVT_TC_SLASH[#WVT_TC_SLASH + 1] = msg end")
+    g.WVT_HC.instance = False  # group quests outside: the healer alarm works there too
+    tanks = [p.tank for p in _collect(g, mock, 35) if p.type == P.TYPE_TANK]
+    assert [(t.kind, t.name, t.class_id) for t in tanks] == [(P.TANK_HEALER_MARKED, "Rey", 5)]
+    assert list(g.WVT_TC_SLASH.values()) == ["healer Rey"]  # once: Tank Commander's /tc healer toggles
+
+
+def test_no_automatic_mark_when_two_members_could_heal_or_when_it_is_off(voice):
+    rt, g, mock, _, slash = voice
+    rt.execute(HEALER_MOCK)
+    rt.execute(ROSTER_MOCK)
+    rt.execute('WVT_PARTY.party1 = { "Thrall", "Shaman", "SHAMAN" }')
+    rt.execute("WVT_TC_SLASH = {} SlashCmdList['TANKCOMMANDER'] = function(msg) WVT_TC_SLASH[#WVT_TC_SLASH + 1] = msg end")
+    tanks = [p.tank.kind for p in _collect(g, mock, 12) if p.type == P.TYPE_TANK]
+    assert tanks == [P.TANK_NO_HEALER] and list(g.WVT_TC_SLASH.values()) == []
+    slash("healer auto off")
+    assert g.WoWVoiceTranslatorDB.healerAuto is False

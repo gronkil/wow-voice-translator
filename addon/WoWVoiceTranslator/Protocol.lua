@@ -44,6 +44,7 @@ P.TANK_NEED = 7 -- somebody chose Need (name = "<who>	<item name>")
 P.TANK_ASK = 8 -- the player typed /wvt dalej: the app says the next boss
 P.TANK_SETTING = 9 -- the player typed /wvt glos <0-100|on|off>
 P.TANK_NO_HEALER = 10 -- in a dungeon with a group, but Tank Commander knows no healer
+P.TANK_HEALER_MARKED = 11 -- the assistant marked the one member who can heal as the healer
 P.MAX_TANK_NAME_BYTES = 96
 P.LFLAG_BOP, P.LFLAG_NEED, P.LFLAG_GREED, P.LFLAG_DE = 1, 2, 4, 8
 P.LFLAG_PICKED = 16 -- not a roll: an item the player just looted (rollID 0)

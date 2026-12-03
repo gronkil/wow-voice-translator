@@ -179,3 +179,10 @@ def test_aggro_alerts_only_in_dungeons_but_the_healer_alarm_everywhere():
     assert a.on_packet(pkt(P.TANK_LOST, cls=3)) == "Straciłeś aggro: łowca!"
     b, _, _ = make(only_in_dungeons=False)
     assert b.on_packet(pkt(P.TANK_LOST, cls=3)) == "Straciłeś aggro: łowca!"  # the switch in config.json
+
+
+def test_the_automatic_healer_mark_is_said_with_how_to_undo_it():
+    from wvt.tank import healer_marked_text
+
+    assert healer_marked_text(P.TankAlert(P.TANK_HEALER_MARKED, 5, 0, "Morgulon")) == \
+        "Oznaczyłam healera: kapłan Morgulon. Jeśli to pomyłka, wpisz slash tc healer Morgulon."

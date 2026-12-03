@@ -87,6 +87,7 @@ TANK_NEED = 7  # somebody chose Need (name = "<who>	<item name>")
 TANK_ASK = 8  # the player typed /wvt dalej: say the next boss of the dungeon guide
 TANK_SETTING = 9  # the player typed /wvt glos <0-100|on|off> (name = what was typed)
 TANK_NO_HEALER = 10  # in a dungeon with a group, but Tank Commander knows no healer (its healer alarm cannot work)
+TANK_HEALER_MARKED = 11  # the assistant marked the one member who can heal as the healer (name, class)
 MAX_TANK_NAME_BYTES = 96
 TANK_FIXED_BYTES = 10  # magic 2 + version/type 2 + seq 2 + kind 1 + class 1 + flags 1 + name length 1 (+ name, checksum 2)
 
