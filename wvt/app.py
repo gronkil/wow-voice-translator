@@ -726,6 +726,12 @@ class TranslatorApp:
                              pkt.tank.name.replace("\t", " -> "))
                     if self.loot_rules is not None:
                         self.loot_rules.on_tank(pkt.tank)
+                elif pkt.tank is not None and pkt.tank.kind == protocol.TANK_NO_HEALER:
+                    if self.tank is not None:
+                        from .tank import NO_HEALER_TEXT
+
+                        self.tank.say_info(NO_HEALER_TEXT)
+                        log.info("tank: %s", NO_HEALER_TEXT)
                 elif pkt.tank is not None and pkt.tank.kind == protocol.TANK_SETTING:
                     if self.tank is not None and self.tank.setting(pkt.tank.name):
                         self.cfg.data.setdefault("tank", {})["volume"] = getattr(self.tank.speaker, "volume", 25)

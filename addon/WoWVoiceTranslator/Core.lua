@@ -1487,7 +1487,35 @@ local function OnEncounterEnd(encounterName, success)
 	end
 end
 
+-- Tank Commander's healer alarm needs to know who heals; in WoW Forever roles are usually empty, so without
+-- /tc healer it never fires. In a dungeon with a group: ask its API every few seconds, remind once per visit.
+local HEALER_CHECK_SECONDS = 10
+local healerCheckAt, healerReminded = -1000, false
+
+local function CheckHealer(now)
+	if now - healerCheckAt < HEALER_CHECK_SECONDS then
+		return
+	end
+	healerCheckAt = now
+	if not IsTrue((SafeCall(IsInInstance))) then
+		healerReminded = false -- a new visit may need the reminder again
+		return
+	end
+	local api = _G.TankCommanderAPI
+	if healerReminded or not IsTrue(SafeCall(IsInGroup)) or not (api and type(api.HealerCount) == "function") then
+		return
+	end
+	local ok, n = pcall(api.HealerCount)
+	if ok and Plain(n, "number") == 0 then
+		healerReminded = true
+		QueueTank(P.TANK_NO_HEALER, "")
+	end
+end
+
 local function TankBytes()
+	if db.assistant then
+		CheckHealer(GetTime())
+	end
 	if next(tankPending) then
 		ConfirmTankAlerts(GetTime())
 	end

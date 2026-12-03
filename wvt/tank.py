@@ -242,6 +242,9 @@ class PiperSpeaker:
         self.cancel()
 
 
+NO_HEALER_TEXT = "Tank Commander nie wie, kto leczy. Wpisz slash tc healer i imię healera."
+
+
 class TankAssistant:
     """Collects the alerts that arrive within ``window`` seconds and speaks ONE sentence for them."""
 

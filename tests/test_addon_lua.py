@@ -1108,3 +1108,26 @@ def test_wvt_glos_sends_the_setting_to_the_app(voice):
     slash("glos")  # no value: only the usage line, nothing sent
     tanks = [(p.tank.kind, p.tank.name) for p in _collect(g, mock, 2) if p.type == P.TYPE_TANK]
     assert tanks == [(P.TANK_SETTING, "20")]
+
+
+HEALER_MOCK = r"""
+WVT_HC = { instance = true, group = true, count = 0 }
+function IsInInstance() return WVT_HC.instance end
+function IsInGroup() return WVT_HC.group end
+TankCommanderAPI = { HealerCount = function() return WVT_HC.count end }
+"""
+
+
+def test_a_dungeon_group_without_a_known_healer_is_reminded_once_per_visit(voice):
+    rt, g, mock, _, _ = voice
+    rt.execute(HEALER_MOCK)
+    hc = g.WVT_HC
+    first = [p.tank.kind for p in _collect(g, mock, 25) if p.type == P.TYPE_TANK]
+    assert first == [P.TANK_NO_HEALER]  # once, though it is checked every 10 s
+    hc.instance = False
+    _collect(g, mock, 12)  # out of the dungeon: the next visit may remind again
+    hc.instance, hc.count = True, 1  # back in, and now a healer is marked
+    assert [p for p in _collect(g, mock, 25) if p.type == P.TYPE_TANK] == []
+    hc.group = False
+    hc.count = 0
+    assert [p for p in _collect(g, mock, 25) if p.type == P.TYPE_TANK] == []  # solo: nothing to remind
