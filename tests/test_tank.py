@@ -149,3 +149,15 @@ def test_the_healer_reminder_names_the_suggested_member():
     assert no_healer_text(P.TankAlert(P.TANK_NO_HEALER, 5, 0, "Rey")) == \
         "Tank Commander nie wie, kto leczy. W grupie jest kapłan Rey. Jeśli leczy, wpisz slash wvt healer."
     assert no_healer_text(P.TankAlert(P.TANK_NO_HEALER)) == NO_HEALER_TEXT
+
+
+def test_the_healer_reminder_is_said_later_when_an_alert_is_being_said():
+    waiting = []
+    sp, clock = FakeSpeaker(), Clock()
+    a = TankAssistant(sp, clock=clock, window=0, schedule=lambda d, fn: waiting.append(fn))
+    a.on_packet(pkt(P.TANK_LOST, cls=3))  # an alert is being said
+    a.say_info_later("Przypomnienie.")
+    assert sp.said == ["Straciłeś aggro: łowca!"] and len(waiting) == 1
+    clock.t += 10  # the alert is over
+    waiting.pop()()
+    assert sp.said[-1] == "Przypomnienie."

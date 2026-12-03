@@ -737,7 +737,7 @@ class TranslatorApp:
                         from .tank import no_healer_text
 
                         text = no_healer_text(pkt.tank)
-                        self.tank.say_info(text)
+                        self.tank.say_info_later(text)  # sent once per visit: it must not be lost under an alert
                         log.info("tank: %s", text)
                 elif pkt.tank is not None and pkt.tank.kind == protocol.TANK_SETTING:
                     if self.tank is not None and self.tank.setting(pkt.tank.name):

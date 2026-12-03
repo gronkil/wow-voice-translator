@@ -363,6 +363,12 @@ class TankAssistant:
             return text
         return None
 
+    def say_info_later(self, text: str, tries: int = 3, every: float = 5.0) -> None:
+        """A calm sentence that must not get lost (the healer reminder): if an alert is being said, try again."""
+        if self.say_info(text) or tries <= 1:
+            return
+        self.schedule(every, lambda: self.say_info_later(text, tries - 1, every))
+
     def say_info(self, text: str) -> bool:
         """A calm sentence (the dungeon guide, the assistant's answer): never over an alert, cut off by any alert."""
         if not text or not self.enabled:

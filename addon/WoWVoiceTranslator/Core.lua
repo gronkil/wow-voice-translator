@@ -1389,17 +1389,7 @@ end
 local TARGET_REPEAT_SECONDS = 30
 local lastTargetSent, lastTargetAt, bossTarget = nil, -1000, nil
 
-local function QueueTank(kind, name, classFile)
-	if #tankQueue >= TANK_QUEUE_MAX then
-		table.remove(tankQueue, 1)
-		tankStats.dropped = tankStats.dropped + 1
-	end
-	tankQueue[#tankQueue + 1] = {
-		type = P.TYPE_TANK, kind = kind, classID = classFile and TANK_CLASS_ID[classFile] or 0, flags = 0,
-		name = name or "",
-	}
-	tankStats.queued = tankStats.queued + 1
-end
+local QueueTank = QueueTankAlert -- every TYPE_TANK packet goes through the same bounded queue
 
 -- loot rules: the classes of the party (sent when they change) and who chose Need on what. The game's own format
 -- string (LOOT_ROLL_NEED, "%s has selected Need for: %s") makes the pattern, so any client language works.
