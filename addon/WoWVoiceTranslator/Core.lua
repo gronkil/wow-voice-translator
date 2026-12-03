@@ -1540,6 +1540,22 @@ end
 function TK.Registered()
 	return tankRegistered
 end
+-- /wvt tank: one line to check in the game that everything is connected
+function TK.Status()
+	local api = _G.TankCommanderAPI
+	local version = api and Plain(api.VERSION, "number")
+	local healers = "?"
+	if api and type(api.HealerCount) == "function" then
+		local ok, n = pcall(api.HealerCount)
+		n = ok and Plain(n, "number")
+		healers = n and tostring(n) or "poza grupa"
+	elseif api then
+		healers = "brak w tej wersji"
+	end
+	return ("Tank Commander: %s, API %s | healerow: %s | alerty: widziane %d, wyslane %d, odrzucone %d"):format(
+		api and (tankRegistered and "podlaczony" or "NIE podlaczony") or "brak addonu", version and tostring(version) or "?",
+		healers, tankStats.seen, tankStats.queued, tankStats.dropped)
+end
 end -- of the Tank Commander block (its locals stay inside: Lua allows 200 in the main chunk)
 
 ---------------------------------------------------------------------------- assistant: bags
@@ -2197,6 +2213,9 @@ SlashCmdList["WOWVOICETRANSLATOR"] = function(msg)
 		Print("panel glosow: " .. (db.panelShown and "widoczny" or "ukryty"))
 	elseif cmd == "inv" or cmd == "kick" or cmd == "lead" or cmd == "raid" or cmd == "leave" or cmd == "ready" then
 		GroupCommand(cmd, rest)
+	elseif cmd == "tank" then
+		Print(TK.Status())
+		Print("asystent: " .. OnOff(db.assistant) .. (db.tankOnly and ", tryb: tylko tank" or ", tryb: pelny"))
 	elseif cmd == "glos" or cmd == "volume" then
 		local v = strlower(rest or "")
 		if v == "" then
@@ -2268,6 +2287,6 @@ SlashCmdList["WOWVOICETRANSLATOR"] = function(msg)
 		Print("/wvt on | off | test | dwell <s> | say [on|off] | party [on|off] | lang en|pl | panel | voice | voicedebug")
 		Print("/wvt inv Imie1 Imie2 | kick Imie | lead Imie | raid | leave | ready | asystent [on|off|tank|pelny] | questy")
 		Print("/wvt way <mapa> <x> <y> [opis] | way clear | track <numer questa>")
-		Print("asystent tanka: /wvt dalej (nastepny boss) | glos 0-100|on|off | asystent tank|pelny | tanktest")
+		Print("asystent tanka: /wvt tank (stan) | dalej (nastepny boss) | glos 0-100|on|off | asystent tank|pelny | tanktest")
 	end
 end

@@ -1131,3 +1131,15 @@ def test_a_dungeon_group_without_a_known_healer_is_reminded_once_per_visit(voice
     hc.group = False
     hc.count = 0
     assert [p for p in _collect(g, mock, 25) if p.type == P.TYPE_TANK] == []  # solo: nothing to remind
+
+
+def test_wvt_tank_prints_whether_tank_commander_is_connected(voice):
+    rt, g, mock, _, slash = voice
+    slash("tank")
+    assert "Tank Commander: brak addonu" in str(list(mock.prints.values())[-2])
+    rt.execute(TANK_API_MOCK)
+    rt.execute("TankCommanderAPI.VERSION = 4 function TankCommanderAPI.HealerCount() return 0 end")
+    fire(mock, "PLAYER_LOGIN")
+    slash("tank")
+    line = str(list(mock.prints.values())[-2])
+    assert "Tank Commander: podlaczony, API 4 | healerow: 0" in line and "alerty: widziane 0" in line
