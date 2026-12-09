@@ -337,6 +337,7 @@ App:  zrzut obu siatek → filtry (kanał, własne, powtórki, zasięg, limit) �
 | `stt.drop_phrases` | `null` | frazy odrzucane jako halucynacje Whispera (`null` = lista domyślna) |
 | `stt.server_port` | `39283` | wspólny STT dla innych programów na tym komputerze (127.0.0.1); `0` wyłącza |
 | `stt.prompt_max_tokens` | `200` | długość podpowiedzi dla Whispera (nazwy chwili), przycinana od początku |
+| `stt.polish_carrier_max_s`, `stt.polish_carrier_voice` | `2.0`, głos gosia | Parakeet nie zna ustawienia języka i pojedyncze polskie słowa bierze za angielskie („Nie.” → „Yeah.”); nagranie do tylu sekund idzie z doklejonym przed nim „Mówię po polsku.” (Piper), które potem jest wycinane z tekstu; `0` wyłącza |
 | `lexicon.enabled` | `true` | nazwy z gry, które teraz się liczą (`wvt/lexicon.py`); `false` wyłącza wszystko poniżej |
 | `lexicon.whisper_prompt`, `lexicon.prompt_terms` | `true`, `60` | podpowiedź dla Whispera i ile nazw w niej; `lexicon.prompt_lead` – zdanie na początku |
 | `lexicon.correct` | `true` | poprawianie źle usłyszanych nazw przed Iskrą i tłumaczem |

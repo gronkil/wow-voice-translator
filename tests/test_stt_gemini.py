@@ -477,3 +477,43 @@ def test_google_vectors_are_used_while_iskra_talks_through_gemini(monkeypatch):
     assert lexicon_embedder(C({"assistant.llm": "gemini", "lexicon.embedder": "local"})) is None
     monkeypatch.delenv("GOOGLE_AI_API_KEY")
     assert lexicon_embedder(C({"assistant.llm": "gemini"})) is None  # no key: the local e5
+
+
+def test_the_polish_lead_in_is_cut_from_the_text_or_not_trusted():
+    from wvt.stt import strip_carrier
+
+    assert strip_carrier("Mówię po polsku. Nie.") == "Nie."
+    assert strip_carrier("Mówię po polsku, kto potrzebuje wody?") == "Kto potrzebuje wody?"
+    assert strip_carrier("Mówił po polsku. Czekaj.") == "Czekaj."
+    assert strip_carrier("Mówię po polsku.") == ""  # the word itself got lost: the caller uses the plain result
+    assert strip_carrier("Yeah.") is None and strip_carrier("") is None
+
+
+class LeadInModel:
+    """Parakeet that hears Polish only after the lead-in: "Yeah." alone, "Mówię po polsku. Nie." with it."""
+
+    def __init__(self, with_lead_in="Mówię po polsku. Nie.", alone="Yeah."):
+        self.with_lead_in, self.alone, self.lengths = with_lead_in, alone, []
+
+    def recognize(self, audio, sample_rate=16000, **kw):
+        self.lengths.append(len(audio))
+        return self.with_lead_in if len(audio) > 16000 else self.alone
+
+
+def test_short_lines_go_to_parakeet_after_the_polish_lead_in(tmp_path):
+    stt = make_stt(tmp_path, device="cpu")
+    stt.model, stt.active = LeadInModel(), stt.fallback
+    stt._carrier = np.zeros(12000, dtype=np.float32)
+    short = np.ones(8000, dtype=np.float32) * 0.1
+    assert stt.transcribe(short) == "Nie." and stt.model.lengths == [20000]
+
+    stt.model = LeadInModel(with_lead_in="Mówię po polsku.")  # the word got lost with the lead-in: plain result
+    assert stt.transcribe(short) == "Yeah." and stt.model.lengths == [20000, 8000]
+
+    stt.model = LeadInModel()
+    long = np.ones(16000 * 3, dtype=np.float32) * 0.1  # over polish_carrier_max_s: no lead-in
+    assert stt.transcribe(long) == "Mówię po polsku. Nie." and stt.model.lengths == [48000]
+
+    stt._carrier = None  # Piper missing: as before
+    stt.model = LeadInModel()
+    assert stt.transcribe(short) == "Yeah."

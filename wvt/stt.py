@@ -29,10 +29,17 @@ all) 11.1 % -> 10.0 % wrong words, so the prompt does not hurt normal speech; +5
 Whisper reels off the prompt ("Tannok Frosthammer, Tannok Frosthammer, ..."): the output is capped by the length of
 the recording, and a result that repeats itself, is far too long or is only the prompt's names is recognised
 again without the prompt.
+
+**Polish for Parakeet.**  Parakeet cannot be told the language, and one or two Polish words alone it often takes for
+English or French ("Nie." -> "Yeah.", "Czekaj." -> "Cette.", "Dzięki!" -> nothing; measured 2026-12-09 with the two
+Piper voices: 11 of 24 short lines wrong).  A short recording (``stt.polish_carrier_max_s``) is therefore recognised
+after a spoken Polish lead-in ("Mówię po polsku.", synthesised once at load with Piper, ``stt.polish_carrier_voice``)
+and the lead-in is cut from the text: 4 of 24 wrong, and those came back empty - then the plain result is used.
 """
 
 from __future__ import annotations
 
+import difflib
 import logging
 import re
 import threading
@@ -99,6 +106,26 @@ def collapse_repeats(text: str) -> str:
                 del norm[i + n:i + run * n]
             i += 1
     return " ".join(tokens)
+
+
+CARRIER_TEXT = "Mówię po polsku."
+
+
+def strip_carrier(text: str, carrier: str = CARRIER_TEXT) -> Optional[str]:
+    """The text after the spoken lead-in, or None when the result does not start with it (then it is not trusted)."""
+    words = (text or "").split()
+    target = normalize_phrase(carrier)
+    n = len(target.split())
+    best, cut = 0.0, 0
+    for k in (n - 1, n, n + 1):
+        if 0 < k <= len(words):
+            r = difflib.SequenceMatcher(None, normalize_phrase(" ".join(words[:k])), target).ratio()
+            if r > best:
+                best, cut = r, k
+    if best < 0.75:
+        return None
+    rest = " ".join(words[cut:]).lstrip(" ,.;:!?-–…")
+    return rest[:1].upper() + rest[1:]
 
 
 def install_whisper_prompting(asr) -> bool:
@@ -172,7 +199,8 @@ class SpeechToText:
                  cpu_quantization: str | None = "int8", vram_reserve_mb: int = 2500, *, language: str = "pl",
                  gpu_quantization: str | None = None, gpu_need_mb: int | None = None,
                  cpu_fallback: dict | None = None, drop_phrases: tuple | list | None = None,
-                 prompt_max_tokens: int = 200):
+                 prompt_max_tokens: int = 200, polish_carrier_max_s: float = 2.0,
+                 polish_carrier_voice: str | None = "models/tts/pl_PL-gosia-medium.onnx"):
         whisper = model_name.lower().startswith("whisper")
         # Whisper's settings must not leak onto Parakeet when only the model name is changed in config.json:
         # Parakeet's CUDA session takes ~3.7 GB, and it has no fp16 files (see _candidates)
@@ -201,6 +229,9 @@ class SpeechToText:
         self._tok = None
         self._prompt_cache: tuple[str, list[int]] = ("", [])
         self._kwargs: dict = {}
+        self.carrier_max_s = float(polish_carrier_max_s or 0)
+        self.carrier_voice = polish_carrier_voice
+        self._carrier: Optional[np.ndarray] = None  # "Mówię po polsku." + a pause, 16 kHz (Parakeet only)
         self._lock = threading.Lock()  # one recognition at a time: push-to-talk and the local STT service
 
     @classmethod
@@ -209,7 +240,9 @@ class SpeechToText:
                    s.get("cpu_quantization", "int8"), int(s.get("vram_reserve_mb", 2500)),
                    language=s.get("language", "pl"), gpu_quantization=s.get("gpu_quantization"),
                    gpu_need_mb=s.get("gpu_need_mb"), cpu_fallback=s.get("cpu_fallback"),
-                   drop_phrases=s.get("drop_phrases"), prompt_max_tokens=int(s.get("prompt_max_tokens", 200)))
+                   drop_phrases=s.get("drop_phrases"), prompt_max_tokens=int(s.get("prompt_max_tokens", 200)),
+                   polish_carrier_max_s=float(s.get("polish_carrier_max_s", 2.0)),
+                   polish_carrier_voice=s.get("polish_carrier_voice", "models/tts/pl_PL-gosia-medium.onnx"))
 
     # ------------------------------------------------------------------ what is loaded
     @property
@@ -298,8 +331,29 @@ class SpeechToText:
         self.load_seconds = time.perf_counter() - t0
         if self.active is not None and self.active.is_whisper and self.active.language:
             self._enable_prompts(self.active)
-        log.info("STT ready on %s in %.1fs: %s (%s)%s", self.device, self.load_seconds, self.model_label,
-                 self.device_reason, ", names of the moment on" if self.prompt_ok else "")
+        elif self.carrier_max_s > 0 and self.carrier_voice:
+            self._carrier = self._make_carrier()
+        log.info("STT ready on %s in %.1fs: %s (%s)%s%s", self.device, self.load_seconds, self.model_label,
+                 self.device_reason, ", names of the moment on" if self.prompt_ok else "",
+                 ", Polish lead-in for short lines" if self._carrier is not None else "")
+
+    def _make_carrier(self) -> Optional[np.ndarray]:
+        """CARRIER_TEXT spoken by Piper, 16 kHz, speech RMS ~0.08 (like trim_and_normalize), then 0.25 s of silence."""
+        try:
+            from piper import PiperVoice
+
+            from .audio import resample
+
+            voice = PiperVoice.load(str(resolve_path(self.carrier_voice)))
+            x = np.concatenate([c.audio_float_array for c in voice.synthesize(CARRIER_TEXT)]).astype(np.float32)
+            x = resample(x, int(voice.config.sample_rate))
+            rms = float(np.sqrt(np.mean(x.astype(np.float64) ** 2))) if x.size else 0.0
+            if rms <= 0:
+                raise RuntimeError("Piper returned silence")
+            return np.concatenate([x * (0.08 / rms), np.zeros(4000, dtype=np.float32)]).astype(np.float32)
+        except Exception as exc:
+            log.warning("STT: no Polish lead-in for short lines (%s)", exc)
+            return None
 
     def _enable_prompts(self, m: SttModel) -> None:
         tok_file = m.path / "tokenizer.json"
@@ -355,7 +409,12 @@ class SpeechToText:
         seconds = audio.size / float(sample_rate)
         ids = self.prompt_ids(prompt) if self.prompt_ok else []
         with self._lock:
-            text = self._recognize(audio, sample_rate, ids, seconds)
+            text = None
+            if self._carrier is not None and sample_rate == 16000 and seconds <= self.carrier_max_s:
+                text = strip_carrier(self._recognize(np.concatenate([self._carrier, audio]), sample_rate, [],
+                                                     seconds + self._carrier.size / 16000.0)) or None
+            if text is None:
+                text = self._recognize(audio, sample_rate, ids, seconds)
             if ids and looks_runaway(text, seconds, prompt):
                 self.prompt_dropped += 1
                 log.info("STT: the prompt made Whisper make things up (%d so far), recognised again without it",

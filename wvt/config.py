@@ -124,6 +124,10 @@ DEFAULTS: dict[str, Any] = {
         "server_port": 39283,
         # Whisper's prompt (the names of the moment, wvt/lexicon.py) is cut to this many tokens, its start first
         "prompt_max_tokens": 200,
+        # Parakeet cannot be told the language: a recording up to this long is recognised after a spoken Polish
+        # lead-in ("Mówię po polsku.", this Piper voice), cut from the text; 0 = off (wvt/stt.py)
+        "polish_carrier_max_s": 2.0,
+        "polish_carrier_voice": "models/tts/pl_PL-gosia-medium.onnx",
     },
     # the names of the moment (wvt/lexicon.py): your quests, people and places around you, your loot and bags -
     # Whisper's prompt, a sound-alike correction of misheard names, a small vector index, the LLMs' context
