@@ -4,6 +4,7 @@ A voice chat translator for **World of Warcraft Forever**, made for Polish playe
 
 - **Push-to-talk translation.** Hold a key and speak Polish. The English translation is pasted into the WoW chat box, and you send it yourself with Enter.
 - **Hover translation.** Hover the mouse over an English chat line to see it in Polish.
+  In instances and in combat the game hides chat text from addons; the app then reads the line from the screen with the built-in Windows OCR (marked "OCR"). Turn it off with `"hover": {"ocr_secret": false}`.
 - **WoW chat slang.** It understands slang such as mb, wc, ty, LFM and WTS.
 - **Local and offline.** Speech recognition and translation run on your own PC and GPU, with no internet, account or fees.
 - **Character voices (optional).** `/say` and `/party` lines are read aloud with a voice that fits each character's race and sex (ElevenLabs, paid). `/say` gets quieter the farther away the speaker stands.
