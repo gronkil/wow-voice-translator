@@ -188,6 +188,8 @@ DEFAULTS: dict[str, Any] = {
         "font_scale": 1.0,
         "background_opacity": 0.9,
         "translate_system_messages": True,
+        "ocr_secret": True,  # lines hidden from addons (instances, combat): read them from the screen
+        "ocr_language": "en-US",
     },
     "hud": {
         "enabled": True,

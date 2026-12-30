@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import __version__, protocol
+from .ocr import split_prefix
 from .audio import AudioRecorder, analyze, dbfs, input_gain, trim_and_normalize
 from .chat_insert import ChatInserter, build_chat_line, set_clipboard_text
 from .config import ROOT, Config
@@ -47,6 +48,10 @@ from .signal_reader import SignalReader
 from .wow_window import WowWindow, WowWindowTracker
 
 log = logging.getLogger("wvt.app")
+
+SECRET_NOTE = "wiadomość ukryta przez grę (ograniczenia addonów w instancji)"
+OCR_NOTE = "odczyt z ekranu (OCR), wiadomość ukryta przez grę"
+OCR_CAPTURE_DELAY_MS = 60  # after hiding our overlay, before capturing the line
 
 CHANNEL_CHOICES = ["say", "party", "raid", "instance", "guild", "yell", "reply", "assistant"]
 
@@ -508,6 +513,13 @@ class TranslatorApp:
         self._hover_current = None
         self._hover_window: Optional[WowWindow] = None
         self._hover_pkt: Optional[protocol.Packet] = None
+        self._hover_prefix: Optional[str] = None  # prefix read by OCR (secret lines have none in the packet)
+        self._ocr = None  # wvt.ocr.LineOcr for lines the game hides from addons
+        self._ocr_capture = None
+        if cfg.get("hover.ocr_secret", True):
+            from .ocr import LineOcr
+
+            self._ocr = LineOcr(cfg.get("hover.ocr_language", "en-US"))
 
         a = cfg["audio"]
         self.recorder = AudioRecorder(a.get("device"), a.get("sample_rate", 16000), a.get("mic_always_open", True),
@@ -986,8 +998,15 @@ class TranslatorApp:
         self._hover_current = pkt.identity()
         self._hover_window = win
         self._hover_pkt = pkt
+        self._hover_prefix = None
         if pkt.is_secret:
-            self.hover.show_text(rect, fpx, pkt.color, pkt.prefix, "🔒", "wiadomość ukryta przez grę (ograniczenia addonów w instancji)")
+            if self._ocr is not None and self._ocr.available and self.translator is not None:
+                # our own overlay may cover the line: hide it and let the screen repaint before capturing
+                self.hover.hide()
+                ident = pkt.identity()
+                QTimer.singleShot(OCR_CAPTURE_DELAY_MS, lambda: self._ocr_secret_line(ident, rect, fpx))
+                return
+            self.hover.show_text(rect, fpx, pkt.color, pkt.prefix, "🔒", SECRET_NOTE)
             return
         if not pkt.text:
             return
@@ -1015,6 +1034,58 @@ class TranslatorApp:
 
         self.hover_pool.submit(job)
 
+    def _ocr_secret_line(self, ident, rect, fpx: float) -> None:
+        """Secret line: read it from the screen, then translate it like any other line."""
+        if ident != self._hover_current or self._hover_pkt is None:
+            return  # mouse already moved on
+        pkt = self._hover_pkt
+        x, y, w, h = rect
+        if w <= 0 or h <= 0:
+            self.hover.show_text(rect, fpx, pkt.color, pkt.prefix, "🔒", SECRET_NOTE)
+            return
+        try:
+            if self._ocr_capture is None:
+                from .signal_reader import ScreenCapture
+
+                self._ocr_capture = ScreenCapture()
+            img = self._ocr_capture.grab(int(x), int(y), int(w), int(h))
+        except Exception as exc:
+            log.info("hover OCR: capture failed: %s", exc)
+            self.hover.show_text(rect, fpx, pkt.color, pkt.prefix, "🔒", SECRET_NOTE)
+            return
+        self.hover.show_text(rect, fpx, pkt.color, "", "…", "czytam z ekranu (OCR)")
+        ocr, translator = self._ocr, self.translator
+
+        def job():
+            if self._hover_current != ident:
+                return
+            t0 = time.monotonic()
+            try:
+                line = ocr.read_line(img, fpx)
+            except Exception as exc:
+                log.info("hover OCR failed: %s", exc)
+                line = ""
+            prefix, body = split_prefix(line)
+            ms = int((time.monotonic() - t0) * 1000)
+            if not body:
+                log.info("hover OCR: nothing read (%d ms)", ms)
+                self.bridge.hover_text.emit(ident, "🔒", SECRET_NOTE + "; OCR nic nie odczytał")
+                return
+            log.info("hover OCR: %d chars in %d ms", len(body), ms)
+            if self._hover_current != ident:
+                return
+            self._hover_prefix = prefix
+            try:
+                key = ("en-pl", " ".join(body.split()))
+                text = translator.cache.get(key) or translator.exact_phrase(body)
+                if text is None:
+                    text = translator.translate(body, "en-pl").text
+                self.bridge.hover_text.emit(ident, text or body, OCR_NOTE)
+            except Exception as exc:
+                self.bridge.hover_text.emit(ident, body, f"{OCR_NOTE}; błąd tłumaczenia: {exc}")
+
+        self.hover_pool.submit(job)
+
     def _on_hover_text(self, ident, text: str, note: str) -> None:
         if ident == ("manual",):
             self.window.set_manual_translation(text, note)
@@ -1026,7 +1097,8 @@ class TranslatorApp:
             return
         pkt = self._hover_pkt
         rect, fpx = self._line_geometry(pkt, self._hover_window)
-        self.hover.show_text(rect, fpx, pkt.color, pkt.prefix, text or pkt.text, note)
+        prefix = self._hover_prefix if self._hover_prefix is not None else pkt.prefix
+        self.hover.show_text(rect, fpx, pkt.color, prefix, text or pkt.text, note)
 
     def _on_hover_stop(self) -> None:
         self._hover_current = None
